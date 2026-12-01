@@ -1,0 +1,37 @@
+# Build & IDE
+.idea
+.gradle
+**/build/
+build/
+.kotlin
+temp
+.DS_Store
+
+# Machine-local config, secrets, and signing material (never commit)
+local.properties
+secrets.properties
+/signing
+*.jks
+*.keystore
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+
+# Built Android packages
+*.apk
+*.aab
+
+# Staged Android assets & native JNI libs built by Gradle tasks
+androidApp/src/main/assets/
+quickjs/src/androidMain/jniLibs/
+quickjs/src/androidDeviceTest/jniLibs/
+mse/src/androidMain/jniLibs/
+kmpFfmpeg/src/androidDeviceTest/jniLibs/
+
+# Local debug / captured traffic / Gradle daemon pin
+engine-js/src/logic/player/orig/base.patched.raw.js
+gradle/gradle-daemon-jvm.properties
+po-proof.log
+player_req.txt
+log*.txt
