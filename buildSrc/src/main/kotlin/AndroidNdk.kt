@@ -5,6 +5,7 @@ import java.util.Properties
 
 /** Resolves Android SDK, NDK, and CMake/Ninja tools consistently across native modules. */
 object AndroidNdk {
+    private const val PREFERRED_NDK_VERSION = "28.2.13676358"
     private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
     fun findSdk(project: Project): File? {
@@ -37,7 +38,10 @@ object AndroidNdk {
         val envNdk = System.getenv("ANDROID_NDK_ROOT")?.trim()?.takeIf(String::isNotEmpty)?.let(::File)
         if (envNdk != null && envNdk.isDirectory) return envNdk
         val sdk = findSdk(project) ?: return null
-        return File(sdk, "ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+        val ndkRoot = File(sdk, "ndk")
+        val preferred = File(ndkRoot, PREFERRED_NDK_VERSION)
+        if (preferred.resolve("source.properties").isFile) return preferred
+        return ndkRoot.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
     }
 
     fun findCmakeAndNinja(project: Project): Pair<String, File?> {

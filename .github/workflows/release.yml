@@ -2,7 +2,7 @@ name: Android CI & Release
 
 on:
   push:
-    tags: ['release-*', 'prerelease-*']
+    tags: ['release-*', 'prerelease-*', 'v*', 'Wave-*', 'wave-*']
     branches: [main, master]
   pull_request:
     branches: [main, master]
@@ -17,8 +17,9 @@ concurrency:
 
 env:
   IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
-  ORG_GRADLE_PROJECT_sentryEnvironment: ${{ startsWith(github.ref, 'refs/tags/release-') && 'production' || 'beta' }}
+  ORG_GRADLE_PROJECT_sentryEnvironment: ${{ (startsWith(github.ref, 'refs/tags/release-') || (startsWith(github.ref, 'refs/tags/') && !contains(github.ref, 'prerelease') && !contains(github.ref, 'alpha') && !contains(github.ref, 'beta') && !contains(github.ref, 'rc'))) && 'production' || 'beta' }}
   FFMPEG_BUILD_REPO: ymusic-io/ffmpeg-build
+  FFMPEG_BUILD_BRANCH: dev-windows
   FFMPEG_BUILD_REF: 4d2dc9ae0c73dc5f01733f18af070412013a6a93
   NDK_VERSION: 28.2.13676358
 
@@ -35,8 +36,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
-      - run: ./gradlew spotlessCheck :engine-js:typecheckJs --console=plain
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Run spotlessCheck & JS typecheck
+        run: |
+          chmod +x gradlew
+          ./gradlew spotlessCheck :engine-js:typecheckJs --console=plain
 
   ffmpeg-android:
     name: ffmpeg ${{ matrix.slug }}
@@ -57,25 +61,39 @@ jobs:
           key: ffmpeg-${{ matrix.slug }}-${{ env.FFMPEG_BUILD_REF }}-ndk${{ env.NDK_VERSION }}
 
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        name: Clone ffmpeg-build
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_BUILD_BRANCH" "https://github.com/${FFMPEG_BUILD_REPO}.git" ffmpeg-build
+          if [ "$(git -C ffmpeg-build rev-parse HEAD)" != "$FFMPEG_BUILD_REF" ]; then
+            git -C ffmpeg-build fetch --depth 1 origin "$FFMPEG_BUILD_REF"
+            git -C ffmpeg-build checkout "$FFMPEG_BUILD_REF"
+          fi
+          git -C ffmpeg-build submodule update --init --recursive --depth 1
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          repository: ${{ env.FFMPEG_BUILD_REPO }}
-          ref: ${{ env.FFMPEG_BUILD_REF }}
-          path: ffmpeg-build
-          submodules: recursive
-          fetch-depth: 1
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
 
       - if: steps.cache.outputs.cache-hit != 'true'
         name: Install NDK
         run: |
           ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
-          [ -f "$ndk/source.properties" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          if [ ! -f "$ndk/source.properties" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null || true
+          fi
+          [ -f "$ndk/source.properties" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          [ -f "$ndk/source.properties" ]
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
 
       - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build FFmpeg Android pack
         working-directory: ffmpeg-build
         run: |
-          sudo apt-get update && sudo apt-get install -y nasm automake autoconf libtool pkg-config patchelf
+          sudo apt-get update
+          sudo apt-get install -y nasm automake autoconf libtool pkg-config patchelf make curl
           scripts/build-android.sh "${SLUG#android-}"
         env:
           SLUG: ${{ matrix.slug }}
@@ -123,23 +141,39 @@ jobs:
         with:
           node-version: 22
 
-      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
-      - name: Install NDK
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
+
+      - name: Install NDK & CMake tools
         run: |
           ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
-          [ -f "$ndk/source.properties" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          if [ ! -f "$ndk/source.properties" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null || true
+          fi
+          [ -f "$ndk/source.properties" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          [ -f "$ndk/source.properties" ]
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y cmake ninja-build
+          fi
 
       - name: Decode release keystore (if configured)
-        if: env.IS_TAG == 'true' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.IS_TAG == 'true'
         working-directory: wave
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p signing
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > signing/release.keystore
-          echo "YMUSIC_ANDROID_STORE_FILE=signing/release.keystore" >> "$GITHUB_ENV"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            mkdir -p signing
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > signing/release.keystore
+            echo "YMUSIC_ANDROID_STORE_FILE=signing/release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Build release APKs & JS bundles
         working-directory: wave
@@ -150,12 +184,14 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
+          chmod +x gradlew
+          extra=()
           if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
-            extra="-x :androidApp:uploadSentryProguardMappingsRelease"
-          else
-            extra=""
+            extra+=(-x :androidApp:uploadSentryProguardMappingsRelease)
           fi
-          ./gradlew -Pproduction=true :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs $extra --console=plain
+          ./gradlew -Pproduction=true :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs ${extra[@]+"${extra[@]}"} --console=plain
+          ls -lh androidApp/build/outputs/apk/release/*.apk
+          ls androidApp/build/outputs/apk/release/*-armeabi-v7a-release.apk >/dev/null
 
       - name: Cleanup keystore
         if: always()
@@ -191,5 +227,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           prerelease=()
-          [[ "$TAG" == prerelease-* ]] && prerelease=(--prerelease)
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" --title "$TAG" --generate-notes
+          if [[ "$TAG" == prerelease-* || "$TAG" == *-*alpha* || "$TAG" == *-*beta* || "$TAG" == *-*rc* ]]; then
+            prerelease=(--prerelease)
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" --title "$TAG" --generate-notes
+          fi
