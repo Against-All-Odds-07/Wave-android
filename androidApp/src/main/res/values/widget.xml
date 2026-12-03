@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="widget_radius">22dp</dimen>
-    <!-- Shown when there is no artwork to derive the background from (wave crimson accent). -->
-    <color name="widget_fallback">#FFE6192E</color>
-    <color name="widget_card_fallback">#FF131317</color>
-    <string name="widget_brand" translatable="false">WAVE</string>
-</resources>
