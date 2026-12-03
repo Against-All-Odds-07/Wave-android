@@ -1,0 +1,30 @@
+# `:mse`
+
+Module detail for the one-line summary in the root [`AGENTS.md`](../AGENTS.md) — read this before working inside the module.
+
+C Media Source host for the JS YouTube player. **Not** a Kotlin `MsePlayer` / MediaCodec path.
+
+- **JS YouTube path** — leftover + ffmpeg demux + clock live in C (`mse_ffmpeg.c` / `mse_host.c`). QuickJS `__mse*` trampolines call that C directly. **JNI has one media call: the video target** (`setVideoSurface` on Android). Seek is JS (`seekTo` → `HTMLMediaElement.currentTime` → `__mseSetCurrentTime`), not a host export. C→JS events: `MseJsEventBridge.fire` (any thread) → `DynamicEngine.fire` → `"event"` pipe → `ymix.onEvent`. Critical C lines (starve, park/recover, ffmpeg errors) hop `mse_set_log_callback` → `MseLogBridge.fire` → `Logger.fork("mse")` (file + Sentry). Chatty `vlog`/`mse_logf` emit DEBUG; `-Pproduction=true` compiles them to `((void)0)` so format args are not evaluated. `mse_critf` INFO/WARN/ERROR always emit.
+- **Audio clock (Android sink)** — media time = `seek_base` + device frames played, where `seek_base` is the first PCM's own pts after every flush; a rate change queues a checkpoint so audio already stretched at the old rate counts at it; after a flush the clock waits (≤ 2 s) for the device to start, and the wall → device handover never steps back by more than queue latency; once a shorter audio track has ended the clock plays the video out on wall time.
+- **Android** — C host paired with `Surface` (`TextureView`). NDK build needs `FFMPEG_ROOT` (shared libav per ABI). Audio: the C decode loop fills a PCM ring that `MseAudioOutput` (a Looper thread per host) drains into Media3's `DefaultAudioSink` through `mse_host_dac_poll`/`_report`; the sink's playout position drives the A/V clock. Its AudioTrack is small (100–200 ms); a streaming track starts only once full, so until the first playout report the host decodes as far as ring + sink take, then `0.35 s + track buffer` of output time past the clock. Video is `AMediaCodec` into that Surface (HW if the SoC has it, Google software codec otherwise). libav (`vpipe.c`) + CPU blit (`vpresent_cpu.c`) is only if MediaCodec configure/start fails. Software volume/EQ/bass/virtualizer live in `audio_fx.c` on the PCM fill path; ExoPlayer local files JNI the same DSP via `AudioFxNative`. The sink's audio session id is `MseVideoSurface.audioSessionId()`, for system audio-effect apps.
+
+## Software video fallback (`vpipe.c`, `vpresent_cpu.c`)
+
+On Android, MSE uses `AMediaCodec` into the bound `Surface` first and falls back to `vpipe.c` + `vpresent_cpu.c` (libav software decode + swscale RGBA upload to `ANativeWindow`) only if MediaCodec configure/start fails.
+
+## Decoder capabilities (`mse_caps.c`)
+
+The table YouTube's `navigator.mediaCapabilities.decodingInfo` and the MSE type checks answer from: one per process, rows of `{codec, max bit depth, widest chroma, max size (either orientation), max fps at that size, hw}`.
+
+- **Android** — `MseDecoderCaps` (Kotlin) walks `MediaCodecList` once per process on its own thread (`start`, at app start) and `install` hands the rows to `MseHostNative.setDecoderCaps` (`mse_caps_set_rows`) before the first `player/init`, waiting up to a bound for the walk; until then queries are `MSE_CAPS_NONE` and the player keeps its pre-table behaviour. Rows: per decoder of a modelled type and per bit depth / chroma its profiles reach, the largest size of a 16:9 ladder it takes and each smaller one that sustains a higher pixel rate; frame rates from performance points (API 29+, distrusted below API 35 when the first H.264 decoder misses 720p60, as ExoPlayer does), else the vendor's measured rates (lower bound), else the declared limits. `hw` is `isHardwareAccelerated` (API 29+) or ExoPlayer's name rules; a hardware decoder listed after the type's first one is left out (`createDecoderByType` never reaches it), software ones stay in as the CPU's measure.
+- **Answer** — supported: a row takes codec, bit depth, chroma and size; smooth: one of those also covers `w*h*fps`; powerEfficient: a hardware one does. Audio codecs we decode are all three.
+- **Playback quality** — `mse_host_video_quality` (`getVideoPlaybackQuality`): pictures shown, plus those dropped for missing their time — decoded more than 80 ms behind the clock, or a stale GOP skipped undecoded — on both MediaCodec and vpipe. A seek's or resume's run-up (`show_late`) is not a drop. Counts restart with each `MseAv` (`load()` / `src=`), as Chrome's do per load.
+
+## Threads and locks
+
+- **MSE**: the QuickJS thread appends, seeks, resets and `changeType`s under `a->mu` (and `a->amu`); the video thread (`vid_loop` → `mse_av_pull_video`) opens the decoder lazily, sends / receives and picks a picture under `a->mu`, then shows it after unlocking, under `a->show_mu` (`v_epoch`, bumped when the decoder closes, drops a picture picked before); `dec_loop` is audio only.
+- **Decoder teardown**: reset swaps in a new `MseAv` under `h->mu` and `h->av_mu`, then destroys the old one after releasing both, because on Android that waits on MediaCodec, for seconds on a slow device, and `setVideoSurface` runs on the UI thread. The old `MseAv` is unreachable by then and owns its references: `vpipe` retains the presenter and MediaCodec holds the surface. It still runs on the caller's thread, so the next load can't race the old codec for the surface.
+- **UI-thread readouts**: what the UI polls never blocks on `h->av_mu` or `a->mu`, which other work holds: `mse_host_frames` is atomic; `mse_host_video_failure`, `mse_host_dropped_frames` and `mse_host_video_decoder` only try-lock `av_mu`. Busy means no failure yet (it stays set, and the next status event reads it), the last dropped count (0 would read as a new load), and an empty decoder name. A new readout on the UI thread follows the same rule. `mse_host_samples_played`, `mse_host_video_size` and `mse_host_pcm_levels` take `h->mu` and stay off it.
+- **Lock order**: MSE `h->mu` → `h->av_mu` → `a->mu` → `a->show_mu`; `vpipe`'s mutex is a leaf.
+
+Visual check: [`playground/README.md`](../playground/README.md) — Android `:playground-android:installDebug`.
