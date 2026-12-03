@@ -19,7 +19,10 @@ import com.google.javascript.jscomp.SourceFile
 
 // Closure Compiler (pure-JVM) on the build classpath, only for this module.
 buildscript {
-    repositories { mavenCentral() }
+    repositories {
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
+        mavenCentral()
+    }
     dependencies { classpath("com.google.javascript:closure-compiler:v20260629") }
 }
 

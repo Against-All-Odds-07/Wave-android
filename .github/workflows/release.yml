@@ -189,7 +189,16 @@ jobs:
           if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
             extra+=(-x :androidApp:uploadSentryProguardMappingsRelease)
           fi
-          ./gradlew -Pproduction=true :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs ${extra[@]+"${extra[@]}"} --console=plain
+          for attempt in 1 2 3; do
+            if ./gradlew -Pproduction=true :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs ${extra[@]+"${extra[@]}"} --max-workers=2 --console=plain; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Gradle build failed (attempt $attempt), retrying in 20s..."
+            sleep 20
+          done
           ls -lh androidApp/build/outputs/apk/release/*.apk
           ls androidApp/build/outputs/apk/release/*-armeabi-v7a-release.apk >/dev/null
 
