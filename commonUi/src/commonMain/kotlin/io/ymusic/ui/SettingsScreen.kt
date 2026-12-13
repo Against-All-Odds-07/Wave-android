@@ -773,10 +773,10 @@ private fun ThemeRow(current: String, onSelect: (String) -> Unit) {
 private fun ThemePreviewDot(value: String, accent: Color) {
     val c = DesignColors
     val brush = when (value) {
-        "light" -> Brush.linearGradient(listOf(Color(0xFFFAFAFB), Color(0xFFE4E4E8)))
+        "light" -> Brush.linearGradient(listOf(Color(0xFFE8E4DA), Color(0xFFB3ADA1)))
         "dark" -> Brush.linearGradient(listOf(Color(0xFF09090B), Color(0xFF18181D)))
         "amoled" -> Brush.linearGradient(listOf(Color.Black, Color(0xFF111115)))
-        else -> Brush.horizontalGradient(listOf(Color(0xFFFAFAFB), Color(0xFF09090B)))
+        else -> Brush.horizontalGradient(listOf(Color(0xFFE8E4DA), Color(0xFF141311)))
     }
     Box(
         Modifier

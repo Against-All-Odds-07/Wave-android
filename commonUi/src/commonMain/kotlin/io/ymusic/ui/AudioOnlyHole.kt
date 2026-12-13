@@ -169,11 +169,12 @@ internal fun AudioOnlyArtWave(
         }
         val art = rememberArtTransition(url, decodeSize)
         PrefetchNextArt(player, decodeSize)
-        if (!portraitStage) {
+        if (!portraitStage || !DesignColors.isDark) {
+            Box(Modifier.matchParentSize().background(Color(0xFF14151B)))
             Box(Modifier.matchParentSize().blur(28.dp)) {
                 ArtBackdrop(art)
             }
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.36f)))
+            Box(Modifier.matchParentSize().background(Color(0xFF111218).copy(alpha = if (portraitStage) 0.54f else 0.40f)))
         } else {
             Box(
                 Modifier.matchParentSize().background(

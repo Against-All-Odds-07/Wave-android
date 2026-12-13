@@ -11,7 +11,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-E6192E?style=flat-square&labelColor=09090B"></a>
   <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-18181D?style=flat-square&labelColor=09090B">
-  <img alt="Version 4.0.27" src="https://img.shields.io/badge/Version-4.0.27-E6192E?style=flat-square&labelColor=09090B">
+  <img alt="Version 0.1.2" src="https://img.shields.io/badge/Version-0.1.2-E6192E?style=flat-square&labelColor=09090B">
 </p>
 
 ---

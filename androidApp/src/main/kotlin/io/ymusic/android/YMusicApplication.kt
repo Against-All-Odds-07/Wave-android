@@ -500,7 +500,7 @@ class YMusicApplication : Application() {
             logger = rootLogger,
             ioDispatcher = Dispatchers.IO,
         )
-        // In-app updates from the config's appUpdate.
+        // In-app updates: RemoteConfig service when present, falling back to Wave GitHub Releases.
         val updates = AndroidAppUpdates(
             context = this,
             client = http.engine,
@@ -510,9 +510,23 @@ class YMusicApplication : Application() {
             autoDownload = { settings.flow(AppSettings.autoDownloadUpdates).value },
             autoDownloadFailed = { settings.flow(AppSettings.updateAutoDownloadFailed).value },
             rememberAutoDownloadFailed = { settings.put(AppSettings.updateAutoDownloadFailed, it) },
-            freshConfig = { remoteConfig.awaitFresh(timeoutMs = 3_000L) },
-            downloadSite = { remoteConfig.config.value.features.downloadPageUrl },
+            freshConfig = {
+                if (api == null) null else remoteConfig.awaitFresh(timeoutMs = 3_000L)
+            },
+            downloadSite = {
+                remoteConfig.config.value.features.downloadPageUrl ?: io.ymusic.remoteconfig.WAVE_GITHUB_RELEASES_PAGE
+            },
             configUpdates = remoteConfig.appUpdate,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            checkGitHubUpdate = {
+                io.ymusic.remoteconfig.fetchLatestGitHubReleaseUpdate(
+                    client = http.engine,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    supportedAbis = android.os.Build.SUPPORTED_ABIS.toList(),
+                    logger = rootLogger.fork("update"),
+                )
+            },
         )
         updates.pruneDownloads()
         return SharedServices(http, cookies, settings, engines, cacheStore, mediaStore, playerJs, imageLoader, stats, updates, api, remoteConfig, runningBundles)

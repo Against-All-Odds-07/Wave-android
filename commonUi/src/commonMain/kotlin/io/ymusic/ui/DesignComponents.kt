@@ -110,7 +110,7 @@ internal fun rememberShimmerBrush(): Brush {
         label = "shimmerShift",
     )
     val base = c.PlaceholderDim
-    val peak = if (c.isDark) c.Placeholder.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.72f)
+    val peak = if (c.isDark) c.Placeholder.copy(alpha = 0.9f) else c.SurfaceElevated.copy(alpha = 0.85f)
     return Brush.linearGradient(
         colors = listOf(base, peak, base),
         start = Offset(shift * 600f - 220f, 0f),

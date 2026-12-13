@@ -46,11 +46,11 @@ internal fun VideoHole(
                 // Bars are everything but the hole's laid-out rect, so they meet it to the pixel.
                 Modifier.drawBehind {
                     clipRect(holeBounds.left, holeBounds.top, holeBounds.right, holeBounds.bottom, ClipOp.Difference) {
-                        drawRect(Color.Black)
+                        drawRect(Color(0xFF14151B))
                     }
                 }
             } else {
-                Modifier.background(Color.Black)
+                Modifier.background(Color(0xFF14151B))
             },
         ),
         contentAlignment = Alignment.Center,

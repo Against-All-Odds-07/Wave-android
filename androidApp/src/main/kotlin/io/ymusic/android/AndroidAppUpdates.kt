@@ -11,8 +11,11 @@ import android.os.Build
 import android.provider.Settings
 import io.ymusic.remoteconfig.AppUpdate
 import io.ymusic.remoteconfig.DownloadMismatchException
+import io.ymusic.remoteconfig.GitHubReleaseCheck
 import io.ymusic.remoteconfig.RemoteConfigData
+import io.ymusic.remoteconfig.WAVE_GITHUB_RELEASES_PAGE
 import io.ymusic.remoteconfig.downloadResumable
+import io.ymusic.remoteconfig.parseWaveSemVer
 import io.ymusic.ui.AppUpdateStatus
 import io.ymusic.ui.AppUpdates
 import io.ymusic.ui.UpdateCheck
@@ -82,10 +85,15 @@ class AndroidAppUpdates(
     private val downloadSite: () -> String?,
     /** The config's update entry, every time the config changes. */
     configUpdates: Flow<AppUpdate?>,
+    /** Fallback/primary GitHub Releases updater when no remote-config update is offered. */
+    private val currentVersionName: String? = null,
+    private val checkGitHubUpdate: (suspend () -> GitHubReleaseCheck)? = null,
 ) : AppUpdates {
 
-    /** The newer release the config offers now; null when there is none. */
+    /** The newer release offered now (either remote config or GitHub Releases); null when none. */
     private val offer = MutableStateFlow<AppUpdate?>(null)
+    private var latestConfigUpdate: AppUpdate? = null
+    private var latestGitHubUpdate: AppUpdate? = null
 
     private class Tracked(val release: String, val download: UpdateDownload)
 
@@ -122,12 +130,25 @@ class AndroidAppUpdates(
         notes = update.notes,
         changelogUrl = update.changelogUrl,
         installInApp = update.installInApp,
-        downloadPage = update.downloadPage ?: downloadSite() ?: update.url,
+        downloadPage = update.downloadPage ?: downloadSite() ?: WAVE_GITHUB_RELEASES_PAGE,
         download = download,
     )
 
     init {
         scope.launch { configUpdates.collect(::accept) }
+        checkGitHubUpdate?.let { checker ->
+            scope.launch(Dispatchers.IO) {
+                when (val result = checker()) {
+                    is GitHubReleaseCheck.Update -> setGitHubOffer(result.update)
+                    GitHubReleaseCheck.UpToDate -> {
+                        setGitHubOffer(null)
+                        cleanupDownloadedApks()
+                    }
+                    is GitHubReleaseCheck.Failed ->
+                        log?.log(Logger.Level.WARN, "startup GitHub release check failed", result.error)
+                }
+            }
+        }
         scope.launch {
             offer.map { it?.release }.distinctUntilChanged().collectLatest { release ->
                 if (release != null) follow(release)
@@ -136,7 +157,56 @@ class AndroidAppUpdates(
     }
 
     private fun accept(update: AppUpdate?) {
-        offer.value = update?.takeIf { it.versionCode > currentVersionCode }
+        synchronized(lock) {
+            latestConfigUpdate = update?.takeIf { isNewerThanCurrent(it) }
+            recomputeOfferLocked()
+        }
+    }
+
+    private fun setGitHubOffer(update: AppUpdate?) {
+        synchronized(lock) {
+            latestGitHubUpdate = update?.takeIf { isNewerThanCurrent(it) }
+            recomputeOfferLocked()
+        }
+    }
+
+    private fun isNewerThanCurrent(update: AppUpdate): Boolean {
+        val currentSemVer = currentVersionName?.let(::parseWaveSemVer)
+        val candidateSemVer = parseWaveSemVer(update.versionName)
+        if (currentSemVer != null && candidateSemVer != null) {
+            val semVerCmp = candidateSemVer.compareTo(currentSemVer)
+            if (semVerCmp > 0) return true
+            if (semVerCmp < 0) return false
+        }
+        return update.versionCode > currentVersionCode
+    }
+
+    private fun recomputeOfferLocked() {
+        val cfg = latestConfigUpdate
+        val gh = latestGitHubUpdate
+        offer.value = when {
+            cfg == null -> gh
+            gh == null -> cfg
+            else -> {
+                val cfgVer = parseWaveSemVer(cfg.versionName)
+                val ghVer = parseWaveSemVer(gh.versionName)
+                when {
+                    cfgVer != null && ghVer != null -> if (ghVer > cfgVer) gh else cfg
+                    gh.versionCode > cfg.versionCode -> gh
+                    else -> cfg
+                }
+            }
+        }
+    }
+
+    private fun isApkDownloaded(apk: File, update: AppUpdate): Boolean =
+        apk.isFile && apk.length() == update.size && (update.sha256.isEmpty() || sha256Of(apk) == update.sha256)
+
+    private fun cleanupDownloadedApks() {
+        if (offer.value != null) return
+        downloadDir.listFiles().orEmpty().forEach { file ->
+            if (file.name.endsWith(".apk")) file.delete()
+        }
     }
 
     /** While [release] is offered: show whether it is already downloaded, then fetch it automatically
@@ -145,9 +215,10 @@ class AndroidAppUpdates(
         val update = offer.value?.takeIf { it.release == release } ?: return@coroutineScope
         following = Following(release, this)
         val apk = apkFile(update)
-        val downloaded = update.installInApp && withContext(Dispatchers.IO) { apk.isFile && sha256Of(apk) == update.sha256 }
+        val downloaded = update.installInApp && withContext(Dispatchers.IO) { isApkDownloaded(apk, update) }
         set(release, if (downloaded) UpdateDownload.Ready else UpdateDownload.Idle)
-        if (!downloaded && update.installInApp && autoDownload() && update.sha256 != autoDownloadFailed()) {
+        val failedKey = update.failureKey
+        if (!downloaded && update.installInApp && autoDownload() && failedKey != autoDownloadFailed()) {
             start(update, auto = true)
         }
         awaitCancellation()
@@ -205,7 +276,7 @@ class AndroidAppUpdates(
             if (!claimed) return@launch
             try {
                 val apk = apkFile(update)
-                val downloaded = withContext(Dispatchers.IO) { apk.isFile && sha256Of(apk) == update.sha256 }
+                val downloaded = withContext(Dispatchers.IO) { isApkDownloaded(apk, update) }
                 if (!downloaded) withContext(Dispatchers.IO) { fetch(update) }
                 set(release, UpdateDownload.Ready)
             } catch (cancel: CancellationException) {
@@ -214,7 +285,7 @@ class AndroidAppUpdates(
                 withContext(Dispatchers.IO) { partFile(update).delete() }
                 if (auto) {
                     log?.log(Logger.Level.WARN, "automatic download of update ${update.versionCode} failed; offering it instead", error)
-                    rememberAutoDownloadFailed(update.sha256)
+                    rememberAutoDownloadFailed(update.failureKey)
                     set(release, UpdateDownload.Idle)
                 } else if (error is DownloadMismatchException) {
                     log?.captureError(error, "update ${update.versionCode} failed verification")
@@ -245,10 +316,20 @@ class AndroidAppUpdates(
         val part = partFile(update)
         // Another release's leftovers can never be resumed into this one.
         downloadDir.listFiles().orEmpty().filter { it.name.endsWith(".part") && it != part }.forEach { it.delete() }
-        downloadResumable(client, update.url, part.toOkioPath(), FileSystem.SYSTEM, update.size, update.sha256) { done ->
+        downloadResumable(
+            client = client,
+            url = update.url,
+            part = part.toOkioPath(),
+            fileSystem = FileSystem.SYSTEM,
+            size = update.size,
+            sha256 = update.sha256,
+            requireSha256 = update.sha256.isNotEmpty(),
+        ) { done ->
             set(update.release, UpdateDownload.Running(done, update.size))
         }
-        check(part.renameTo(apkFile(update))) { "could not move the APK into place" }
+        val dest = apkFile(update)
+        if (dest.exists()) dest.delete()
+        check(part.renameTo(dest)) { "could not move the APK into place" }
     }
 
     /** Opens the system install prompt; Android restarts nothing — the user reopens the app. */
@@ -384,20 +465,46 @@ class AndroidAppUpdates(
     }
 
     override suspend fun checkNow(): UpdateCheck {
-        accept((freshConfig() ?: return UpdateCheck.Failed).appUpdate)
+        val remote = freshConfig()
+        accept(remote?.appUpdate)
+        if (latestConfigUpdate != null) return UpdateCheck.Found
+
+        val githubChecker = checkGitHubUpdate
+        if (githubChecker != null) {
+            return when (val result = githubChecker()) {
+                is GitHubReleaseCheck.Update -> {
+                    setGitHubOffer(result.update)
+                    if (latestGitHubUpdate != null) UpdateCheck.Found else UpdateCheck.UpToDate
+                }
+                GitHubReleaseCheck.UpToDate -> {
+                    setGitHubOffer(null)
+                    withContext(Dispatchers.IO) { cleanupDownloadedApks() }
+                    UpdateCheck.UpToDate
+                }
+                is GitHubReleaseCheck.Failed -> {
+                    log?.log(Logger.Level.WARN, "checking GitHub releases failed", result.error)
+                    if (remote != null) UpdateCheck.UpToDate else UpdateCheck.Failed
+                }
+            }
+        }
+        if (remote == null) return UpdateCheck.Failed
         return if (offer.value == null) UpdateCheck.UpToDate else UpdateCheck.Found
     }
 
-    /** Named after the version AND hash: a re-published release must not continue the old bytes. */
-    private fun partFile(update: AppUpdate) = File(downloadDir, "wave-${update.versionCode}-${update.sha256.take(16)}.apk.part")
+    /** Named after the version AND hash (or URL slug): a re-published release must not continue the old bytes. */
+    private fun partFile(update: AppUpdate): File {
+        val tag = update.sha256.ifEmpty { update.versionName.replace(Regex("""[^0-9A-Za-z._-]"""), "_") }.take(16)
+        return File(downloadDir, "wave-${update.versionCode}-$tag.apk.part")
+    }
 
     private fun apkFile(update: AppUpdate) = File(downloadDir, "wave-${update.versionCode}.apk")
 }
 
 private const val BROWSER_FALLBACK_AFTER_MS = 60 * 60 * 1000L
 
-/** One published build: a re-published version is a different release. */
-private val AppUpdate.release: String get() = "$versionCode-$sha256"
+/** One published build: a re-published version or hash is a different release. */
+private val AppUpdate.release: String get() = "$versionCode-${sha256.ifEmpty { versionName }}"
+private val AppUpdate.failureKey: String get() = sha256.ifEmpty { "$versionCode:$url" }
 
 /** [PackageInstaller]'s answer: shows the system confirmation the session is waiting on. */
 class UpdateInstallReceiver : BroadcastReceiver() {

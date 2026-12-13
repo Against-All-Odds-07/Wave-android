@@ -311,7 +311,7 @@ fun MiniPlayer(
     val cardSurface = androidx.compose.ui.graphics.lerp(
         c.SurfaceElevated,
         glow.primary,
-        if (c.isDark) 0.34f else 0.14f,
+        if (c.isDark) 0.34f else 0.08f,
     )
 
     SwipeDownDismissBox(
@@ -325,7 +325,11 @@ fun MiniPlayer(
         enabled = platformUsesTouch && !desktopLayoutHole,
     ) {
         val capsuleShape = RoundedCornerShape(22.dp)
-        val playingBorder = c.Accent.copy(alpha = if (status.showsPause()) 0.55f else 0.22f)
+        val playingBorder = if (c.isDark) {
+            c.Accent.copy(alpha = if (status.showsPause()) 0.55f else 0.22f)
+        } else {
+            if (status.showsPause()) c.Accent.copy(alpha = 0.65f) else c.Outline.copy(alpha = 0.85f)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -415,7 +419,7 @@ internal fun MiniArtTile(
 ) {
     val status by coordinator.player.status.collectAsStateWithLifecycle()
     Box(
-        modifier.then(if (desktopLayoutHole) Modifier else Modifier.background(Color.Black)),
+        modifier.then(if (desktopLayoutHole) Modifier else Modifier.background(Color(0xFF16171E))),
         contentAlignment = Alignment.Center,
     ) {
         val audioOnly = showsAudioOnly(coordinator.player)
@@ -792,15 +796,15 @@ private fun PortraitNowPlaying(
             .then(
                 when {
                     desktopLayoutHole -> Modifier.background(Color.Transparent)
-                    atmospheric -> Modifier.background(backdropBrush)
+                    atmospheric && c.isDark -> Modifier.background(backdropBrush)
                     else -> Modifier.background(c.Surface)
                 },
             ),
     ) {
-        PlayerTopBar(coordinator, sleepMs, onClose, transparent = atmospheric)
+        PlayerTopBar(coordinator, sleepMs, onClose, transparent = atmospheric && c.isDark)
 
         // Video surface — the shell's shared container; each engine shows/hides its own picture.
-        // Black when showing video (HW overlay letterbox is transparent), transparent when showcasing artwork.
+        // Dark charcoal-black theater stage in light mode too so video/art clearly separates from white UI.
         val stageShape = when {
             videoHeight != null -> Modifier.height(videoHeight)
             atmospheric -> Modifier.aspectRatio(1.50f)
@@ -809,7 +813,13 @@ private fun PortraitNowPlaying(
         Box(
             Modifier.fillMaxWidth()
                 .then(stageShape)
-                .then(if (desktopLayoutHole || atmospheric) Modifier else Modifier.background(Color.Black)),
+                .then(
+                    if (desktopLayoutHole || (atmospheric && c.isDark)) {
+                        Modifier
+                    } else {
+                        Modifier.background(Color(0xFF14151B))
+                    },
+                ),
         ) {
             PlayerSurfaceHole(
                 player,
@@ -854,7 +864,7 @@ private fun PortraitNowPlaying(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .background(if (atmospheric) Color.Transparent else c.Surface)
+                .background(if (atmospheric && c.isDark) Color.Transparent else c.Surface)
                 .itemList(),
             overscrollEffect = null,
         ) {
@@ -987,7 +997,10 @@ private fun LandscapeNowPlaying(
         val paneWidth = queuePaneWidth(maxWidth)
         val largeRows = paneWidth >= QueueLargeRowsFrom
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .then(if (desktopLayoutHole) Modifier else Modifier.background(Color(0xFF14151B))),
+            ) {
                 PlayerSurfaceHole(
                     player,
                     graph.playerSurface,

@@ -353,8 +353,8 @@ internal fun FeedGridCard(
     Column(
         modifier
             .padding(inset / 2)
-            .background(DesignColors.SurfaceElevated, DesignShapes.Lg)
-            .border(0.5.dp, DesignColors.Divider, DesignShapes.Lg)
+            .background(DesignColors.SettingsCard, DesignShapes.Lg)
+            .border(0.6.dp, DesignColors.OutlineSoft, DesignShapes.Lg)
             .then(if (onClick != null) Modifier.clip(DesignShapes.Lg).clickable(onClick = onClick) else Modifier)
             .a11yRowLabel(feedItemLabel(item))
             .padding(DesignSpacing.Space8),
@@ -375,7 +375,8 @@ internal fun FeedGridCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(DesignShapes.Sm)
-                    .border(0.5.dp, DesignColors.Divider, DesignShapes.Sm),
+                    .background(if (DesignColors.isDark) DesignColors.PlaceholderDim else Color(0xFF1A1B22))
+                    .border(0.5.dp, DesignColors.OutlineSoft, DesignShapes.Sm),
                 contentAlignment = Alignment.Center,
             ) {
                 ThumbImage(item.thumbs, shape = null) {
@@ -427,8 +428,8 @@ private fun ChannelGridCard(
     Box(
         modifier
             .padding(inset / 2)
-            .background(DesignColors.SurfaceElevated, DesignShapes.Lg)
-            .border(0.5.dp, DesignColors.Divider, DesignShapes.Lg)
+            .background(DesignColors.SettingsCard, DesignShapes.Lg)
+            .border(0.6.dp, DesignColors.OutlineSoft, DesignShapes.Lg)
             .then(if (onClick != null) Modifier.clip(DesignShapes.Lg).clickable(onClick = onClick) else Modifier)
             .a11yRowLabel(feedItemLabel(item))
             .padding(DesignSpacing.Space16),
@@ -484,6 +485,7 @@ internal fun FeedHeroCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(DesignShapes.Xl)
+                    .background(Color(0xFF1A1B22))
                     .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
@@ -894,7 +896,8 @@ private fun RectThumb(
             .size(width = width, height = height)
             .then(if (stacked) Modifier.drawBehind { drawPlaylistStack(stackFar, stackNear) } else Modifier)
             .clip(DesignShapes.Sm)
-            .border(0.5.dp, DesignColors.Divider, DesignShapes.Sm),
+            .background(if (DesignColors.isDark) DesignColors.PlaceholderDim else Color(0xFF1A1B22))
+            .border(0.5.dp, DesignColors.OutlineSoft, DesignShapes.Sm),
         contentAlignment = Alignment.Center,
     ) {
         ThumbImage(item.thumbs, shape = null, size = DpSize(width, height)) {

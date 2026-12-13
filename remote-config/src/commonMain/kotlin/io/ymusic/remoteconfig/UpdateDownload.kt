@@ -11,6 +11,7 @@ import okio.Path
 import okio.blackholeSink
 import okio.buffer
 import okio.use
+import kotlin.time.Duration.Companion.seconds
 
 /** The downloaded file is not the published one: wrong size or hash. Its partial file is gone. */
 class DownloadMismatchException(message: String) : Exception(message)
@@ -22,7 +23,7 @@ class DownloadMismatchException(message: String) : Exception(message)
  * byte 0. A partial file already [size] long (killed before the caller moved it into place) is
  * just verified.
  *
- * The finished file must be exactly [size] bytes hashing to [sha256] (hex), else
+ * The finished file must be exactly [size] bytes (and hash to [sha256] when verified), else
  * [DownloadMismatchException] and [part] is deleted, so the next attempt starts clean. A non-2xx
  * answer throws [HttpStatusException]. Any other failure leaves [part] for the next attempt to
  * resume. Name [part] after the release's version AND hash: bytes of one release must never be
@@ -35,15 +36,17 @@ suspend fun downloadResumable(
     fileSystem: FileSystem,
     size: Long,
     sha256: String,
+    requireSha256: Boolean = true,
     onProgress: (done: Long) -> Unit,
 ) {
+    val verifyHash = requireSha256 || sha256.isNotEmpty()
     var offset = fileSystem.metadataOrNull(part)?.size ?: 0L
     if (offset > size) {
         fileSystem.delete(part)
         offset = 0L
     }
     if (offset == size) {
-        if (sha256Of(fileSystem, part) == sha256) return
+        if (!verifyHash || sha256Of(fileSystem, part) == sha256) return
         fileSystem.delete(part)
         offset = 0L
     }
@@ -53,6 +56,7 @@ suspend fun downloadResumable(
         RequestBuilder().url(url).header("Cache-Control", "no-store")
             .apply { if (from > 0) header("Range", "bytes=$from-") }
             .get().build(),
+        timeout = 30.seconds,
     )
 
     var response = request(offset)
@@ -85,10 +89,17 @@ suspend fun downloadResumable(
         response.close()
     }
 
-    val hashed = sha256Of(fileSystem, part)
-    if (hashed != sha256) {
+    val finishedSize = fileSystem.metadataOrNull(part)?.size ?: 0L
+    if (finishedSize != size) {
         fileSystem.delete(part)
-        throw DownloadMismatchException("hashed $hashed, published $sha256")
+        throw DownloadMismatchException("finished $finishedSize bytes, published $size")
+    }
+    if (verifyHash) {
+        val hashed = sha256Of(fileSystem, part)
+        if (hashed != sha256) {
+            fileSystem.delete(part)
+            throw DownloadMismatchException("hashed $hashed, published $sha256")
+        }
     }
 }
 

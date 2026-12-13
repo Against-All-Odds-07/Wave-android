@@ -154,7 +154,7 @@ private fun toneForBackdrop(raw: Color, surface: Color, isDark: Boolean, amoled:
     val targetLight = when {
         amoled -> 0.11f * strength + 0.03f
         isDark -> 0.16f * strength + 0.07f
-        else -> 0.93f - 0.07f * strength
+        else -> 0.86f - 0.10f * strength
     }
     val toned = hslToColor(h, clampedSat, targetLight)
     return lerp(surface, toned, (0.85f * strength).coerceIn(0.25f, 0.88f))
