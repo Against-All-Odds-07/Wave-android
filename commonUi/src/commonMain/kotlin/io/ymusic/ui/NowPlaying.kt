@@ -1,13 +1,21 @@
 package io.ymusic.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -47,7 +55,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FitScreen
@@ -117,6 +124,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -225,7 +233,6 @@ import io.ymusic.ui.resources.playback_unavailable
 import io.ymusic.ui.resources.playback_video_unsupported
 import io.ymusic.ui.resources.queue_end
 import io.ymusic.ui.resources.queue_load_failed
-import io.ymusic.ui.resources.queue_load_more
 import io.ymusic.ui.resources.queue_loading_more
 import io.ymusic.ui.resources.queue_next
 import io.ymusic.ui.resources.queue_save_as_yt_playlist
@@ -469,15 +476,31 @@ fun NowPlayingScreen(
     onLogin: () -> Unit = {},
 ) {
     var fullscreen by remember { mutableStateOf(false) }
+    val status by coordinator.player.status.collectAsStateWithLifecycle()
+    val enterFullscreen = {
+        val size = status.videoSize
+        val isVertical = size != null && size.height > size.width && size.width > 0
+        graph.videoRotation.value = if (isVertical) VideoRotation.Portrait else VideoRotation.Landscape
+        fullscreen = true
+    }
+    val exitFullscreen = {
+        fullscreen = false
+        graph.videoRotation.value = VideoRotation.Free
+        graph.videoFillScreen.value = false
+    }
+    PlatformBackHandler(enabled = fullscreen) { exitFullscreen() }
     DisposableEffect(fullscreen) {
         graph.pip.videoFullscreen.value = fullscreen
-        if (!fullscreen) graph.videoFillScreen.value = false
+        if (!fullscreen) {
+            graph.videoFillScreen.value = false
+            graph.videoRotation.value = VideoRotation.Free
+        }
         onDispose {
             graph.pip.videoFullscreen.value = false
             graph.videoFillScreen.value = false
+            graph.videoRotation.value = VideoRotation.Free
         }
     }
-    val status by coordinator.player.status.collectAsStateWithLifecycle()
     val showsPause = status.showsPause()
     val audioOnly = showsAudioOnly(coordinator.player)
     KeepScreenOn(status.state.isPlaying() && !status.state.isEnded() && !audioOnly)
@@ -499,13 +522,13 @@ fun NowPlayingScreen(
         BoxWithConstraints {
             val wide = maxWidth > maxHeight
             when {
-                fullscreen -> FullscreenVideo(graph, coordinator, onExit = { fullscreen = false })
-                wide && maxWidth >= SideBySideMinWidth -> LandscapeNowPlaying(graph, coordinator, onClose, onFullscreen = { fullscreen = true })
+                fullscreen -> FullscreenVideo(graph, coordinator, onExit = exitFullscreen)
+                wide && maxWidth >= SideBySideMinWidth -> LandscapeNowPlaying(graph, coordinator, onClose, onFullscreen = enterFullscreen)
                 else -> PortraitNowPlaying(
                     graph,
                     coordinator,
                     onClose,
-                    onFullscreen = { fullscreen = true },
+                    onFullscreen = enterFullscreen,
                     videoHeight = if (wide) minOf(maxWidth * 9f / 16f, maxHeight * WideStackedVideoShare) else null,
                 )
             }
@@ -515,7 +538,7 @@ fun NowPlayingScreen(
         onDismiss = onClose,
         modifier = Modifier.then(if (fullscreen) Modifier else Modifier.statusBarsPadding()).fillMaxSize(),
         onPeek = onPeek,
-        enabled = platformUsesTouch && !desktopLayoutHole,
+        enabled = platformUsesTouch && !desktopLayoutHole && !fullscreen,
     ) {
         // No full-screen fill: the video hole is opaque (TextureView) and the chrome paints
         // Surface itself. A wrapping Surface under the picture is 1× overdraw on every pixel.
@@ -633,7 +656,7 @@ private fun ArtistLine(current: PlayableItem?, status: PlaybackStatus, style: Te
     )
 }
 
-/** The video alone, edge to edge, with the auto-hiding overlay; its full-screen button exits. */
+/** The video alone, edge to edge, with the auto-hiding overlay; its full-screen button or back exits. */
 @Composable
 private fun FullscreenVideo(graph: AppGraph, coordinator: PlaybackCoordinator, onExit: () -> Unit) {
     val player = coordinator.player
@@ -650,7 +673,35 @@ private fun FullscreenVideo(graph: AppGraph, coordinator: PlaybackCoordinator, o
     var controlsStrip by remember { mutableStateOf<Dp?>(null) }
     // Out here: the overlay leaves composition while hidden, and a reload on every show pops the button in late.
     val sponsorBlock = rememberSponsorBlockState(coordinator)
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (desktopLayoutHole) Modifier else Modifier.background(Color.Black))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var pinchAcc = 1f
+                    var didToggle = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2 && !didToggle) {
+                            val zoom = event.calculateZoom()
+                            pinchAcc *= zoom
+                            if (pinchAcc > 1.08f) {
+                                graph.videoFillScreen.value = true
+                                didToggle = true
+                            } else if (pinchAcc < 0.92f) {
+                                graph.videoFillScreen.value = false
+                                didToggle = true
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                }
+            },
+    ) {
         PlayerSurfaceHole(
             player,
             graph.playerSurface,
@@ -661,7 +712,10 @@ private fun FullscreenVideo(graph: AppGraph, coordinator: PlaybackCoordinator, o
         )
         VideoOverlayHost(Modifier.fillMaxSize()) {
             BufferingIndicator(status)
-            AutoHidingOverlay {
+            AutoHidingOverlay(
+                onDoubleTapLeft = { player.seekTo((player.progress.value.positionMs - 10_000).coerceAtLeast(0)) },
+                onDoubleTapRight = { player.seekTo(player.progress.value.positionMs + 10_000) },
+            ) {
                 FullscreenVideoControls(
                     coordinator, status, current,
                     sponsorBlock = sponsorBlock,
@@ -805,24 +859,65 @@ private fun PortraitNowPlaying(
             overscrollEffect = null,
         ) {
             item(key = "controls", contentType = "controls") {
+                var inlineDetailsOpen by remember(current?.videoId) { mutableStateOf(false) }
+                val videoItem = current as? PlayableItem.YtMedia
+                if (inlineDetailsOpen && videoItem != null) {
+                    VideoDetails(coordinator, videoItem.videoId, videoItem.displayTitle) { inlineDetailsOpen = false }
+                }
                 Column(Modifier.fillMaxWidth()) {
                     Column(
-                        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 4.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .animateContentSize()
+                            .then(
+                                if (videoItem != null) {
+                                    Modifier.clickable { inlineDetailsOpen = true }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 4.dp),
                         horizontalAlignment = Alignment.Start,
                     ) {
                         Text(
                             current?.displayTitle.orEmpty(),
-                            style = DesignType.Headline.copy(fontSize = 22.sp, color = c.InkStrong),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            style = DesignType.Headline.copy(fontSize = 20.sp, lineHeight = 26.sp, color = c.InkStrong),
+                            maxLines = Int.MAX_VALUE,
                             textAlign = TextAlign.Start,
                         )
-                        ArtistLine(
-                            current,
-                            status,
-                            DesignType.Body.copy(color = c.InkMuted),
-                            Modifier.padding(top = 4.dp),
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                ArtistLine(
+                                    current,
+                                    status,
+                                    DesignType.Body.copy(color = c.InkMuted),
+                                    Modifier,
+                                )
+                            }
+                            if (videoItem != null) {
+                                Row(
+                                    Modifier
+                                        .clip(DesignShapes.Pill)
+                                        .background(c.FieldPill.copy(alpha = 0.8f))
+                                        .border(0.5.dp, c.OutlineSoft, DesignShapes.Pill)
+                                        .clickable { inlineDetailsOpen = true }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Outlined.Info, null, Modifier.size(14.dp), tint = c.Accent)
+                                    Text(
+                                        stringResource(Res.string.menu_details_comments),
+                                        style = DesignType.Micro.copy(fontSize = 11.sp, color = c.Ink),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                     SeekBar(player)
                     TransportRow(coordinator, status.showsPause())
@@ -1038,23 +1133,76 @@ private val QueueLargeRowsFrom = 380.dp
  */
 @Composable
 private fun BoxScope.AutoHidingOverlay(
+    onDoubleTapLeft: (() -> Unit)? = null,
+    onDoubleTapRight: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val armed = VideoOverlayNative.armed
     val visible = VideoOverlayNative.visible
     val show = armed && visible
+    var seekBurstSide by remember { mutableStateOf<Int?>(null) }
+    var seekBurstGen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(seekBurstGen) {
+        if (seekBurstGen == 0) return@LaunchedEffect
+        delay(750L)
+        seekBurstSide = null
+    }
     if (armed) {
         Box(
             Modifier
                 .matchParentSize()
-                .pointerInput(Unit) {
-                    detectTapGestures { VideoOverlayNative.poke() }
+                .pointerInput(onDoubleTapLeft, onDoubleTapRight) {
+                    detectTapGestures(
+                        onTap = { VideoOverlayNative.poke() },
+                        onDoubleTap = { offset ->
+                            if (onDoubleTapLeft != null && offset.x < size.width / 2f) {
+                                onDoubleTapLeft()
+                                seekBurstSide = -1
+                                seekBurstGen++
+                            } else if (onDoubleTapRight != null && offset.x >= size.width / 2f) {
+                                onDoubleTapRight()
+                                seekBurstSide = 1
+                                seekBurstGen++
+                            } else {
+                                VideoOverlayNative.poke()
+                            }
+                        },
+                    )
                 },
         )
     }
+    if (seekBurstSide != null) {
+        val left = seekBurstSide == -1
+        Row(
+            Modifier
+                .align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 40.dp)
+                .clip(DesignShapes.Pill)
+                .background(Color.Black.copy(alpha = 0.65f))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (left) Icons.Default.FastRewind else Icons.Default.FastForward,
+                null,
+                Modifier.size(20.dp),
+                tint = Color.White,
+            )
+            Text(
+                if (left) "-10s" else "+10s",
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White),
+            )
+        }
+    }
     // Focus inside does not hold the controls: every key restarts the hide timer, and once they hide the
     // FocusCatcher keeps focus in Now Playing until the next key brings them back.
-    if (show) {
+    AnimatedVisibility(
+        visible = show,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(180)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         Box(Modifier.fillMaxSize(), content = content)
     }
 }
@@ -1148,7 +1296,7 @@ private fun BoxScope.FullscreenVideoControls(
     val hitSize = 40.dp * scale
     val density = LocalDensity.current
     val sleepMs by player.sleepTimerMs.collectAsStateWithLifecycle()
-    VideoOverlayChrome(coordinator, status, current, isFullscreen = true)
+    VideoOverlayChrome(coordinator, status, current, isFullscreen = true, onExitFullscreen = onExit)
 
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     Column(
@@ -1220,27 +1368,54 @@ private fun BoxScope.VideoOverlayChrome(
     status: PlaybackStatus,
     current: PlayableItem?,
     isFullscreen: Boolean,
+    onExitFullscreen: (() -> Unit)? = null,
 ) {
     val scale = LocalVideoOverlayScale.current
-    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.24f)))
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Black.copy(alpha = 0.68f),
+                    0.28f to Color.Black.copy(alpha = 0.14f),
+                    0.65f to Color.Black.copy(alpha = 0.14f),
+                    1.0f to Color.Black.copy(alpha = 0.78f),
+                ),
+            ),
+    )
 
-    Column(
+    Row(
         Modifier.align(Alignment.TopStart)
+            .fillMaxWidth()
             .then(if (isFullscreen) Modifier.keepBelowStatusBar() else Modifier)
-            .padding(start = 16.dp * scale, end = 16.dp * scale, top = 11.dp * scale),
+            .padding(start = 12.dp * scale, end = 16.dp * scale, top = 8.dp * scale),
+        horizontalArrangement = Arrangement.spacedBy(6.dp * scale),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            current?.displayTitle.orEmpty(),
-            style = TextStyle(fontSize = 13.5.sp * scale, fontWeight = FontWeight.Bold, color = Color.White),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        ArtistLine(
-            current,
-            status,
-            TextStyle(fontSize = 11.sp * scale, color = Color(0xFFDADADA)),
-            Modifier.padding(top = 3.dp * scale),
-        )
+        if (isFullscreen && onExitFullscreen != null) {
+            ActionIcon(
+                Icons.Default.KeyboardArrowDown,
+                stringResource(Res.string.cd_exit_fullscreen),
+                iconSize = 26.dp * scale,
+                hitSize = 40.dp * scale,
+                tint = Color.White,
+                onClick = onExitFullscreen,
+            )
+        }
+        Column(Modifier.weight(1f).padding(top = 4.dp * scale)) {
+            Text(
+                current?.displayTitle.orEmpty(),
+                style = TextStyle(fontSize = 14.sp * scale, lineHeight = 19.sp * scale, fontWeight = FontWeight.Bold, color = Color.White),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ArtistLine(
+                current,
+                status,
+                TextStyle(fontSize = 11.5.sp * scale, color = Color(0xFFDADADA)),
+                Modifier.padding(top = 3.dp * scale),
+            )
+        }
     }
 
     Box(Modifier.align(Alignment.Center)) {
@@ -1852,7 +2027,7 @@ private fun VideoDetailsAction(coordinator: PlaybackCoordinator, current: Playab
         tint = tint,
         onClick = { detailsOpen = true },
     )
-    if (detailsOpen) VideoDetails(coordinator, video.videoId) { detailsOpen = false }
+    if (detailsOpen) VideoDetails(coordinator, video.videoId, video.displayTitle) { detailsOpen = false }
 }
 
 /** Opens the speed and pitch sheet, as the ⋮ menu does; a speed other than 1× shows beside it. */
@@ -1914,11 +2089,12 @@ private fun ShareAction(current: PlayableItem?, tint: Color, iconSize: Dp, hitSi
 }
 
 @Composable
-private fun VideoDetails(coordinator: PlaybackCoordinator, videoId: String, onDismiss: () -> Unit) {
+private fun VideoDetails(coordinator: PlaybackCoordinator, videoId: String, fallbackTitle: String? = null, onDismiss: () -> Unit) {
     val openChannel = LocalOpenChannel.current
     VideoDetailsDialog(
         coordinator.graph,
         videoId,
+        fallbackTitle = fallbackTitle,
         onOpenChannel = { url, title -> onDismiss(); openChannel(url, title) },
         onDismiss = onDismiss,
     )
@@ -2099,7 +2275,7 @@ private fun PlayerMoreMenu(coordinator: PlaybackCoordinator) {
         PlaybackFxSheet(player, onDismiss = { playbackOpen = false })
     }
     if (detailsOpen && video != null) {
-        VideoDetails(coordinator, video.videoId) { detailsOpen = false }
+        VideoDetails(coordinator, video.videoId, video.displayTitle) { detailsOpen = false }
     }
     if (eqOpen) {
         EqualizerFxSheet(coordinator.graph, onDismiss = { eqOpen = false })
@@ -2345,22 +2521,18 @@ private fun QueueMoreRow(player: Player, more: QueueMore, count: Int, focus: Loa
         focus.start(count)
         player.loadMore()
     }
+    val error = more.error
+    LaunchedEffect(more.hasMore, more.loading, error, count) {
+        if (more.hasMore && !more.loading && error == null) {
+            player.loadMore()
+        }
+    }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = DesignSpacing.Space16, vertical = DesignSpacing.Space16),
         contentAlignment = Alignment.Center,
     ) {
         val noteStyle = TextStyle(fontSize = 13.sp, color = DesignColors.InkSecondary)
-        val error = more.error
         when {
-            more.loading -> LoadingMoreIndicator(focus, label = stringResource(Res.string.queue_loading_more)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(DesignSpacing.Space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(stringResource(Res.string.queue_loading_more), style = noteStyle, modifier = Modifier.a11ySilent())
-                }
-            }
             error != null -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(DesignSpacing.Space4),
@@ -2375,13 +2547,15 @@ private fun QueueMoreRow(player: Player, more: QueueMore, count: Int, focus: Loa
                     PlayPill(Icons.Default.Refresh, stringResource(Res.string.retry), filled = false, modifier = focus.control, onClick = loadMore)
                 }
             }
-            more.hasMore -> PlayPill(
-                Icons.Default.ExpandMore,
-                stringResource(Res.string.queue_load_more),
-                filled = false,
-                modifier = focus.control,
-                onClick = loadMore,
-            )
+            more.loading || more.hasMore -> LoadingMoreIndicator(focus, label = stringResource(Res.string.queue_loading_more)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(DesignSpacing.Space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(stringResource(Res.string.queue_loading_more), style = noteStyle, modifier = Modifier.a11ySilent())
+                }
+            }
             else -> Text(stringResource(Res.string.queue_end), style = noteStyle)
         }
     }

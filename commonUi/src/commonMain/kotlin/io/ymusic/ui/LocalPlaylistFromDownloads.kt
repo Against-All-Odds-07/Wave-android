@@ -19,6 +19,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,9 +48,9 @@ import io.ymusic.ui.resources.local_playlist_desc
 import io.ymusic.ui.resources.local_playlist_downloaded
 import io.ymusic.ui.resources.local_playlist_empty
 import io.ymusic.ui.resources.playlist_create_confirm
-import io.ymusic.ui.resources.playlist_load_more
 import io.ymusic.ui.resources.playlist_name_exists
 import io.ymusic.ui.resources.playlist_name_hint
+import io.ymusic.ui.resources.retry
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -95,7 +97,21 @@ internal fun LocalPlaylistFromDownloadsDialog(store: BetterMediaStore, title: St
     val loadFocus = remember(pager) { LoadMoreFocus() }
     val nameFocus = remember { FocusRequester() }
     // Downloaded rows are not focusable: a page that adds none of them leaves focus on the name.
-    loadFocus.Settle(ready?.loadingMore == true, videos.size, controlShown = ready?.continuation != null, fallback = nameFocus)
+    loadFocus.Settle(ready?.loadingMore == true, videos.size, controlShown = ready?.loadMoreError == true, fallback = nameFocus)
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && (!listState.canScrollForward || lastVisible >= total - 4)
+        }
+    }
+    LaunchedEffect(nearEnd, ready?.continuation, videos.size, ready?.loadingMore, ready?.loadMoreError) {
+        val current = ready ?: return@LaunchedEffect
+        if (nearEnd && current.continuation != null && !current.loadingMore && !current.loadMoreError) {
+            pager.loadMore()
+        }
+    }
     ElevatedBarDialog(
         title = stringResource(Res.string.local_playlist_create),
         onDismiss = dismiss,
@@ -140,8 +156,8 @@ internal fun LocalPlaylistFromDownloadsDialog(store: BetterMediaStore, title: St
                         ready?.loadingMore == true -> LoadingMoreIndicator(loadFocus) {
                             CircularProgressIndicator(Modifier.size(18.dp), color = DesignColors.Accent, strokeWidth = 2.dp)
                         }
-                        ready?.continuation != null -> Box(loadFocus.control) {
-                            FeedChip(stringResource(Res.string.playlist_load_more), selected = true, choice = false) {
+                        ready?.loadMoreError == true -> Box(loadFocus.control) {
+                            FeedChip(stringResource(Res.string.retry), selected = true, choice = false) {
                                 loadFocus.start(videos.size)
                                 pager.loadMore()
                             }

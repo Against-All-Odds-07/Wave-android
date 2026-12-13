@@ -372,6 +372,7 @@ internal class VideoDetailsState(
 internal fun VideoDetailsDialog(
     graph: AppGraph,
     videoId: String,
+    fallbackTitle: String? = null,
     onOpenChannel: (url: String, title: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -390,13 +391,14 @@ internal fun VideoDetailsDialog(
         maxWidth = 720.dp,
         dismissOnClickOutside = false,
     ) {
-        VideoDetailsContent(state, listState, onOpenChannel, Modifier.fillMaxWidth())
+        VideoDetailsContent(state, fallbackTitle, listState, onOpenChannel, Modifier.fillMaxWidth())
     }
 }
 
 @Composable
 private fun VideoDetailsContent(
     state: VideoDetailsState,
+    fallbackTitle: String?,
     listState: LazyListState,
     onOpenChannel: (url: String, title: String) -> Unit,
     modifier: Modifier,
@@ -424,7 +426,7 @@ private fun VideoDetailsContent(
     state.comments.focus.Settle(state.comments.loading, state.comments.comments.size, controlShown = state.comments.errorCode != null)
     LazyColumn(modifier, state = listState) {
         when {
-            details != null -> item("details") { DetailsHeader(state, details, onOpenChannel) }
+            details != null -> item("details") { DetailsHeader(state, details, fallbackTitle, onOpenChannel) }
             state.detailsErrorCode != null -> item("error") {
                 ErrorState(state.detailsErrorCode!!, Modifier.fillMaxWidth().heightIn(min = 240.dp)) { state.load() }
             }
@@ -435,13 +437,30 @@ private fun VideoDetailsContent(
 }
 
 @Composable
-private fun DetailsHeader(state: VideoDetailsState, details: YtVideoDetails, onOpenChannel: (url: String, title: String) -> Unit) {
+private fun DetailsHeader(
+    state: VideoDetailsState,
+    details: YtVideoDetails,
+    fallbackTitle: String?,
+    onOpenChannel: (url: String, title: String) -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = DesignSpacing.Space16, vertical = DesignSpacing.Space8),
         verticalArrangement = Arrangement.spacedBy(DesignSpacing.Space16),
     ) {
-        details.title?.let {
-            Text(it, style = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = DesignColors.InkStrong))
+        val fullTitle = details.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        fullTitle?.let {
+            SelectionContainer(Modifier.fillMaxWidth()) {
+                Text(
+                    it,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DesignColors.InkStrong,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         if (details.factoids.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignSpacing.Space8)) {

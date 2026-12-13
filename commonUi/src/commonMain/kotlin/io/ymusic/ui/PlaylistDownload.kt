@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,7 +36,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -76,7 +79,6 @@ import io.ymusic.ui.resources.playlist_download_action
 import io.ymusic.ui.resources.playlist_download_title
 import io.ymusic.ui.resources.playlist_index_prefix
 import io.ymusic.ui.resources.playlist_index_prefix_hint
-import io.ymusic.ui.resources.playlist_load_more
 import io.ymusic.ui.resources.playlist_options
 import io.ymusic.ui.resources.playlist_select_library
 import io.ymusic.ui.resources.playlist_target_create
@@ -84,6 +86,7 @@ import io.ymusic.ui.resources.playlist_target_none
 import io.ymusic.ui.resources.playlist_uncheck_all
 import io.ymusic.ui.resources.playlist_uncheck_downloaded
 import io.ymusic.ui.resources.playlist_videos_loaded
+import io.ymusic.ui.resources.retry
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -139,7 +142,22 @@ fun PlaylistDownloadScreen(graph: AppGraph, session: PlaylistDownloadSession, on
     }
     val locationName = rememberDownloadLocationName(graph)
     val loadFocus = remember(session) { LoadMoreFocus() }
-    loadFocus.Settle(ready?.loadingMore == true, videos.size, controlShown = ready?.continuation != null)
+    val listState = rememberLazyListState()
+    loadFocus.Settle(ready?.loadingMore == true, videos.size, controlShown = ready?.loadMoreError == true)
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && (!listState.canScrollForward || lastVisible >= total - 5)
+        }
+    }
+    LaunchedEffect(nearEnd, ready?.continuation, videos.size, ready?.loadingMore, ready?.loadMoreError) {
+        val current = ready ?: return@LaunchedEffect
+        if (nearEnd && current.continuation != null && !current.loadingMore && !current.loadMoreError) {
+            session.pager.loadMore()
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(DesignColors.Surface)) {
         ElevatedBarColumn {
@@ -148,7 +166,7 @@ fun PlaylistDownloadScreen(graph: AppGraph, session: PlaylistDownloadSession, on
                 AppBarTitle(stringResource(Res.string.playlist_download_title))
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 LoadedHeader(session, ready, videos, offline, loadFocus)
             }
@@ -237,8 +255,8 @@ private fun LoadedHeader(
                 ready?.loadingMore == true -> LoadingMoreIndicator(loadFocus) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = DesignColors.Accent, strokeWidth = 2.dp)
                 }
-                ready?.continuation != null -> Box(loadFocus.control) {
-                    FeedChip(stringResource(Res.string.playlist_load_more), selected = true, choice = false) {
+                ready?.loadMoreError == true -> Box(loadFocus.control) {
+                    FeedChip(stringResource(Res.string.retry), selected = true, choice = false) {
                         loadFocus.start(videos.size)
                         session.pager.loadMore()
                     }

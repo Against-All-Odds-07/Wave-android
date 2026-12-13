@@ -20,6 +20,7 @@ class PipCoordinator(
     val nowPlayingOpen = MutableStateFlow(false)
     val videoFullscreen = MutableStateFlow(false)
     val inPip = MutableStateFlow(false)
+    val requestedVideoDetailsVideoId = MutableStateFlow<String?>(null)
 
     /** True while AudioOnly is forced for background — not the user's choice, so never persisted. */
     val demotedToAudioOnly = MutableStateFlow(false)

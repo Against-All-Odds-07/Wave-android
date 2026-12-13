@@ -119,6 +119,8 @@ class MainActivity : FragmentActivity() {
     private var appGraph: AppGraph? = null
     /** PiP just ended; [onResume] means expand-to-full, [onStop] means the user closed PiP. */
     private var pipExitPending = false
+    private var pendingOpenNowPlaying = false
+    private var pendingVideoDetailsId: String? = null
 
     // Some ROMs declare FEATURE_PICTURE_IN_PICTURE yet the system rejects every PiP call; flipped off on the first rejection.
     private var pipSupported = false
@@ -601,6 +603,7 @@ class MainActivity : FragmentActivity() {
         (application as YMusicApplication).documentOpener = openDocument
         (application as YMusicApplication).permissionRequester = requestPermission
         sectionFor(intent)?.let { pendingSection.value = it }
+        queueOverlayAction(intent)
         // A recreation re-delivers the launching intent; its link was already opened.
         if (savedInstanceState == null) openLink(intent)
         setContent {
@@ -732,11 +735,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as YMusicApplication).appInForeground.value = true
         QuickJsRuntime.timersInBackground = false
     }
 
     override fun onStop() {
         super.onStop()
+        (application as YMusicApplication).appInForeground.value = false
         QuickJsRuntime.timersInBackground = true
         val g = appGraph ?: return
         val inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
@@ -763,6 +768,7 @@ class MainActivity : FragmentActivity() {
 
     private fun attachPip(graph: AppGraph) {
         appGraph = graph
+        flushPendingOverlayAction(graph)
         if (Build.VERSION.SDK_INT < 26 ||
             !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
@@ -820,7 +826,32 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sectionFor(intent)?.let { pendingSection.value = it }
+        queueOverlayAction(intent)
+        appGraph?.let(::flushPendingOverlayAction)
         openLink(intent)
+    }
+
+    private fun queueOverlayAction(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_OPEN_NOW_PLAYING -> pendingOpenNowPlaying = true
+            ACTION_OPEN_VIDEO_DETAILS -> {
+                intent.getStringExtra(EXTRA_VIDEO_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+                    pendingVideoDetailsId = id
+                }
+            }
+        }
+    }
+
+    private fun flushPendingOverlayAction(graph: AppGraph) {
+        if (pendingOpenNowPlaying) {
+            pendingOpenNowPlaying = false
+            graph.pip.nowPlayingOpen.value = true
+        }
+        val videoId = pendingVideoDetailsId
+        if (videoId != null) {
+            pendingVideoDetailsId = null
+            graph.pip.requestedVideoDetailsVideoId.value = videoId
+        }
     }
 
     private fun openLink(intent: Intent?) {
@@ -886,6 +917,11 @@ class MainActivity : FragmentActivity() {
         /** A shared link ([ShareActivity]): the url as data, the [LinkAction] name in [EXTRA_LINK_ACTION]. */
         const val ACTION_OPEN_LINK = "com.wave.music.action.OPEN_LINK"
         const val EXTRA_LINK_ACTION = "com.wave.music.extra.LINK_ACTION"
+
+        /** Overlay Dynamic Island hand-offs back into the app. */
+        const val ACTION_OPEN_NOW_PLAYING = "com.wave.music.action.OPEN_NOW_PLAYING"
+        const val ACTION_OPEN_VIDEO_DETAILS = "com.wave.music.action.OPEN_VIDEO_DETAILS"
+        const val EXTRA_VIDEO_ID = "com.wave.music.extra.VIDEO_ID"
 
         /** FragmentActivity rejects Activity Result request codes above 16 bits. */
         private const val REQ_QR_SCAN = 0x51

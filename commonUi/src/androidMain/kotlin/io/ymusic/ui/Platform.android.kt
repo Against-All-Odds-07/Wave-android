@@ -4,9 +4,13 @@ import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
@@ -42,6 +47,122 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+
+@Composable
+internal actual fun rememberDisplayCutoutAnchor(): DisplayCutoutAnchor {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val cutoutTopInsetPx = WindowInsets.displayCutout.getTop(density)
+    val config = context.resources.configuration
+    return remember(view, density, statusBarTopPx, cutoutTopInsetPx, config.orientation, config.screenWidthDp) {
+        val insets = view.rootWindowInsets?.let { WindowInsetsCompat.toWindowInsetsCompat(it, view) }
+        val cutout = insets?.displayCutout
+        val screenWidthPx = view.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+        val screenHeightPx = view.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+        val effectiveStatusBarPx = maxOf(
+            statusBarTopPx,
+            insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())?.top ?: 0,
+        )
+        val topRect = cutout?.boundingRects?.firstOrNull { rect ->
+            !rect.isEmpty &&
+                rect.top <= (effectiveStatusBarPx + 16).coerceAtLeast(24) &&
+                rect.bottom <= (screenHeightPx / 4).coerceAtLeast(1) &&
+                rect.width() < screenWidthPx * 0.85f
+        }
+        val safeTopCutoutPx = maxOf(cutoutTopInsetPx, cutout?.safeInsetTop ?: 0, topRect?.bottom ?: 0)
+        with(density) {
+            buildAndroidCutoutAnchor(
+                statusBarHeight = effectiveStatusBarPx.toDp(),
+                safeTopCutout = safeTopCutoutPx.toDp(),
+                cutoutLeft = topRect?.left?.toDp(),
+                cutoutTop = topRect?.top?.toDp(),
+                cutoutRight = topRect?.right?.toDp(),
+                cutoutBottom = topRect?.bottom?.toDp(),
+                screenWidth = screenWidthPx.toDp(),
+            )
+        }
+    }
+}
+
+/** Computes hardware-accurate punch-hole / notch anchor metrics usable from both Activity Compose and Service overlays. */
+fun buildAndroidCutoutAnchor(
+    statusBarHeight: Dp,
+    safeTopCutout: Dp,
+    cutoutLeft: Dp?,
+    cutoutTop: Dp?,
+    cutoutRight: Dp?,
+    cutoutBottom: Dp?,
+    screenWidth: Dp,
+): DisplayCutoutAnchor {
+    if (cutoutLeft == null || cutoutTop == null || cutoutRight == null || cutoutBottom == null || screenWidth <= 0.dp) {
+        return DisplayCutoutAnchor(
+            statusBarHeight = statusBarHeight,
+            cutoutBottom = safeTopCutout,
+            hasWideCenterCutout = safeTopCutout > 0.dp,
+        )
+    }
+    val cutoutW = (cutoutRight - cutoutLeft).coerceAtLeast(0.dp)
+    val centerXOffset = (cutoutLeft + cutoutRight) / 2f - screenWidth / 2f
+    val widthRatio = cutoutW / screenWidth
+    val centered = kotlin.math.abs(centerXOffset.value) <= screenWidth.value * 0.14f
+    val centeredPunchHole = centered && widthRatio <= 0.18f && cutoutW > 0.dp
+    val wideCenter = centered && widthRatio > 0.18f
+    return DisplayCutoutAnchor(
+        statusBarHeight = statusBarHeight,
+        cutoutTop = cutoutTop,
+        cutoutBottom = maxOf(safeTopCutout, cutoutBottom),
+        cutoutWidth = cutoutW,
+        cutoutCenterXOffset = if (centeredPunchHole) centerXOffset else 0.dp,
+        cutoutLeftGap = cutoutLeft.coerceAtLeast(0.dp),
+        cutoutRightGap = (screenWidth - cutoutRight).coerceAtLeast(0.dp),
+        isCenteredPunchHole = centeredPunchHole,
+        hasWideCenterCutout = wideCenter,
+    )
+}
+
+internal actual val supportsExternalDynamicIsland: Boolean = true
+
+@Composable
+internal actual fun rememberCanDrawSystemOverlays(): Boolean {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var granted by remember(context) { mutableStateOf(Settings.canDrawOverlays(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START) {
+                granted = Settings.canDrawOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return granted
+}
+
+@Composable
+internal actual fun rememberOpenOverlaySettingsAction(): () -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        {
+            val pkgIntent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(pkgIntent) }.onFailure {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
+    }
+}
 
 internal actual val platformUsesTouch: Boolean get() = !AndroidInputMode.television
 
@@ -170,6 +291,23 @@ internal actual fun SyncImmersiveSystemBars(immersive: Boolean) {
     DisposableEffect(immersive) {
         val window = view.activityWindow()
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousCutoutMode = if (Build.VERSION.SDK_INT >= 28 && window != null) {
+            window.attributes.layoutInDisplayCutoutMode
+        } else {
+            0
+        }
+        if (window != null && Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            val desired = if (immersive) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else {
+                previousCutoutMode
+            }
+            if (lp.layoutInDisplayCutoutMode != desired) {
+                lp.layoutInDisplayCutoutMode = desired
+                window.attributes = lp
+            }
+        }
         if (controller != null) {
             if (immersive) {
                 controller.systemBarsBehavior =
@@ -180,6 +318,13 @@ internal actual fun SyncImmersiveSystemBars(immersive: Boolean) {
             }
         }
         onDispose {
+            if (window != null && Build.VERSION.SDK_INT >= 28 && immersive) {
+                val lp = window.attributes
+                if (lp.layoutInDisplayCutoutMode != previousCutoutMode) {
+                    lp.layoutInDisplayCutoutMode = previousCutoutMode
+                    window.attributes = lp
+                }
+            }
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }

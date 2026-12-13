@@ -50,14 +50,12 @@ See [`AGENTS.md`](AGENTS.md) for architecture conventions and module docs.
 
 ### Steps
 
-1. **Build FFmpeg Android packs** (for `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`):
+1. **Build FFmpeg Android packs** (for `arm64-v8a` and `armeabi-v7a`):
 
 ```sh
 cd ../ffmpeg-build
 scripts/build-android.sh arm64-v8a
 scripts/build-android.sh armeabi-v7a
-scripts/build-android.sh x86
-scripts/build-android.sh x86_64
 ```
 
 2. **Build or install the debug APK**:

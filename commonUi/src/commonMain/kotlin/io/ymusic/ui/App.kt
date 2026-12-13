@@ -1382,6 +1382,14 @@ private fun AppRoot(
                     }
                 }
             }
+            var islandDetailsVideo by remember { mutableStateOf<PlayableItem.YtMedia?>(null) }
+            val requestedDetailsVideoId by graph.pip.requestedVideoDetailsVideoId.collectAsStateWithLifecycle()
+            LaunchedEffect(requestedDetailsVideoId) {
+                val id = requestedDetailsVideoId ?: return@LaunchedEffect
+                graph.pip.requestedVideoDetailsVideoId.value = null
+                val matching = (coordinator.player.queue.value.currentItem as? PlayableItem.YtMedia)?.takeIf { it.videoId == id }
+                islandDetailsVideo = matching ?: PlayableItem.YtMedia(videoId = id)
+            }
             CompositionLocalProvider(
                 LocalSnackbar provides showSnackbar,
                 LocalScanController provides scanController,
@@ -1441,7 +1449,36 @@ private fun AppRoot(
                 QuickDownloadHost(graph, pendingQuickDownload) { pendingQuickDownload = null }
                 QuickDownloadHost(graph, pendingFormatDownload?.first, pendingFormatDownload?.second) { pendingFormatDownload = null }
                 YtPlaylistHost(graph, ytPlaylistRequest) { ytPlaylistRequest = null }
+                islandDetailsVideo?.let { video ->
+                    VideoDetailsDialog(
+                        graph,
+                        video.videoId,
+                        fallbackTitle = video.title,
+                        onOpenChannel = { url, title ->
+                            islandDetailsVideo = null
+                            graph.pip.nowPlayingOpen.value = false
+                            nowPlayingPeeking = false
+                            openItem(
+                                io.ymusic.dynamicengine.yt.YtFeedItem(
+                                    kind = io.ymusic.dynamicengine.yt.YtFeedItem.KIND_CHANNEL,
+                                    id = url,
+                                    title = title,
+                                    channelId = url,
+                                    url = url,
+                                ),
+                            )
+                        },
+                        onDismiss = { islandDetailsVideo = null },
+                    )
+                }
             }
+            DynamicIslandHost(
+                graph = graph,
+                coordinator = coordinator,
+                visible = !nowPlayingOpen && !inPip && !platformIsTelevision && !desktopLayoutHole,
+                onOpenNowPlaying = { graph.pip.nowPlayingOpen.value = true },
+                onOpenVideoDetails = { yt -> islandDetailsVideo = yt },
+            )
             // Last, so messages land over everything — the shell, Now Playing — whichever screen is up.
             Box(Modifier.fillMaxSize()) {
                 val snackbarLift = if (nowPlayingOpen) 0.dp else with(LocalDensity.current) { miniHeightPx.toDp() }

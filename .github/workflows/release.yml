@@ -51,8 +51,6 @@ jobs:
         include:
           - { slug: android-armeabi-v7a }
           - { slug: android-arm64-v8a }
-          - { slug: android-x86 }
-          - { slug: android-x86_64 }
     steps:
       - id: cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -128,7 +126,7 @@ jobs:
       - name: Unpack FFmpeg packs
         run: |
           mkdir -p ffmpeg-build/out
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+          for abi in armeabi-v7a arm64-v8a; do
             tar -xf "ffmpeg-packs/ffmpeg-android-$abi.tar" -C ffmpeg-build/out
           done
 

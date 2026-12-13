@@ -230,4 +230,13 @@ object AppSettings {
      * and playWhenReady is true.
      */
     val showFps = BoolSetting("debug.showFps", false)
+
+    /** Floating iOS-style playback capsule below the status bar with controls and song details. */
+    val dynamicIsland = BoolSetting("ui.dynamicIsland", true)
+
+    /** Keep the Dynamic Island floating above other apps after leaving wave (requires overlay grant). */
+    val dynamicIslandOutsideApp = BoolSetting("ui.dynamicIslandOutsideApp", true)
+
+    /** Smooth flowing RGB color-changing edge glow around the Dynamic Island. */
+    val dynamicIslandRgb = BoolSetting("ui.dynamicIslandRgb", true)
 }

@@ -112,6 +112,7 @@ class PlaybackService : MediaLibraryService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var art: Pair<String, Bitmap?>? = null
+    private var externalIslandOverlay: ExternalDynamicIslandOverlay? = null
 
     /** Whether WE hold foreground — every promote/demote runs on the main thread through this
      *  service, so the flag is authoritative: promotes are skipped when already foreground, and
@@ -213,6 +214,13 @@ class PlaybackService : MediaLibraryService() {
             }.distinctUntilChanged().collect { updateNotification() }
         }
         holdLocksWhilePlaying(player)
+        externalIslandOverlay = ExternalDynamicIslandOverlay(
+            service = this,
+            app = application as YMusicApplication,
+            graph = graph,
+            scope = serviceScope,
+            log = log?.fork("external-island"),
+        ).also { it.start() }
         ready.complete(Unit)
         readyFuture.set(Unit)
     }
@@ -647,6 +655,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun dismiss() {
         dismissed = true
+        externalIslandOverlay?.setServiceDismissed(true)
         notificationJob?.cancel()
         player?.stop()
         stopForegroundSafely(ServiceCompat.STOP_FOREGROUND_REMOVE, log)
@@ -669,6 +678,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         // Teardown steps are independent: one failing must not skip the rest (a held wake lock
         // or an unreleased session outliving the service is the real leak).
+        runCatching { externalIslandOverlay?.release() }
+        externalIslandOverlay = null
         runCatching { serviceScope.cancel() }
         releaseLocks()
         releaseSession()
@@ -726,6 +737,7 @@ class PlaybackService : MediaLibraryService() {
         }
         if (isPlaying(player.status.value, player.queue.value)) {
             dismissed = false
+            externalIslandOverlay?.setServiceDismissed(false)
         } else if (dismissed) {
             return
         }

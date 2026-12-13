@@ -198,6 +198,9 @@ class YMusicApplication : Application() {
     /** The resumed MainActivity, for launches that must stay in YMusic's task (Donate). */
     var resumedActivity: WeakReference<Activity>? = null
 
+    /** True while MainActivity is started in the foreground (used to hand off Dynamic Island between in-app and system overlay). */
+    val appInForeground = MutableStateFlow(false)
+
     /** The system share sheet, over the visible activity when there is one. */
     private fun startShare(intent: Intent) {
         val chooser = Intent.createChooser(intent, null)

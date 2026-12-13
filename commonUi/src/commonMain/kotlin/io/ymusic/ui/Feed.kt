@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,9 +88,6 @@ import io.ymusic.ui.resources.queue_next
 import io.ymusic.ui.resources.quick_download_menu
 import io.ymusic.ui.resources.reload
 import io.ymusic.ui.resources.retry
-import io.ymusic.ui.resources.show_less
-import io.ymusic.ui.resources.show_more
-import io.ymusic.ui.resources.show_more_n
 import io.ymusic.ui.resources.subscribe
 import io.ymusic.ui.resources.subscribed
 import io.ymusic.ui.resources.unsubscribe
@@ -145,6 +143,7 @@ class Pager(
             val emptyMessage: String? = null,
             val continuation: String?,
             val loadingMore: Boolean,
+            val loadMoreError: Boolean = false,
             /** A keep-content [reload] in flight: the list stays on screen until the new page lands. */
             val refreshing: Boolean = false,
             /** The chip whose page that reload fetches: the chip spins instead of the pull indicator. */
@@ -284,7 +283,7 @@ class Pager(
         val current = _state.value as? State.Ready ?: return
         val token = current.continuation ?: return
         if (current.loadingMore) return
-        _state.value = current.copy(loadingMore = true)
+        _state.value = current.copy(loadingMore = true, loadMoreError = false)
         job = scope.launch {
             _state.value = try {
                 val page = withTimeout(fetchTimeoutMs) { fetch(token) }
@@ -292,15 +291,15 @@ class Pager(
                     sections = appendSections(current.sections, page.sections),
                     continuation = page.continuation,
                     loadingMore = false,
+                    loadMoreError = false,
                 )
             } catch (e: CancellationException) {
                 if (e !is TimeoutCancellationException) throw e
                 logger?.log(Logger.Level.WARN, "loadMore timed out after ${fetchTimeoutMs}ms", e)
-                current.copy(loadingMore = false) // timed out — the tail button stays for a retry
+                current.copy(loadingMore = false, loadMoreError = true)
             } catch (e: Exception) {
                 logger?.captureUnlessEnvironmental(e)
-                // Keep what we have; the tail button stays for a retry.
-                current.copy(loadingMore = false)
+                current.copy(loadingMore = false, loadMoreError = true)
             }
         }
     }
@@ -618,12 +617,13 @@ private fun FeedSections(
     hoistedListState: LazyListState? = null,
     onDeeplink: ((link: String, title: String?) -> Unit)? = null,
 ) {
-    // Collapsible sections start collapsed; the map survives recomposition, keyed by section slot.
+    // All music/video sections start expanded so browsing never blocks on manual Show more clicks;
+    // tag groups keep an optional header toggle state keyed by section slot.
     val expanded = remember { mutableStateMapOf<Int, Boolean>() }
     val sectionFocus = remember { HashMap<Int, LoadMoreFocus>() }
     val moreFocus = remember(pager) { LoadMoreFocus() }
     val itemTotal = state.sections.sumOf { it.items.size }
-    moreFocus.Settle(loading = state.loadingMore, count = itemTotal, controlShown = state.continuation != null)
+    moreFocus.Settle(loading = state.loadingMore, count = itemTotal, controlShown = state.loadMoreError)
     val actionCtx = rememberFeedActionContext(coordinator)
     WidthBox(modifier.fillMaxSize()) { maxWidth ->
         val layoutWidth = railStableWidth(maxWidth)
@@ -635,6 +635,19 @@ private fun FeedSections(
         val listState = hoistedListState ?: rememberLazyListState()
         // Report scroll to the shell (which lifts the app bar); the feed doesn't touch the bar itself.
         TrackScroll { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+        val nearEnd by remember(listState) {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 0 && (!listState.canScrollForward || lastVisible >= total - 5)
+            }
+        }
+        LaunchedEffect(nearEnd, state.continuation, itemTotal, state.loadingMore, state.loadMoreError) {
+            if (nearEnd && state.continuation != null && !state.loadingMore && !state.loadMoreError) {
+                pager.loadMore()
+            }
+        }
         LazyColumn(
             Modifier.fillMaxSize().listKeyboardNavigation(items = true),
             state = listState,
@@ -682,8 +695,8 @@ private fun FeedSections(
                     wide = wide,
                     compactTitle = compactTitle,
                     hasTopContent = topContent != null,
-                    expanded = expanded[index] ?: !section.collapsible,
-                    onToggle = { expanded[index] = !(expanded[index] ?: !section.collapsible) },
+                    expanded = expanded[index] ?: true,
+                    onToggle = { expanded[index] = !(expanded[index] ?: true) },
                     coordinator = coordinator,
                     actionCtx = actionCtx,
                     uniqueKey = ::uniqueKey,
@@ -695,20 +708,23 @@ private fun FeedSections(
             }
             if (state.continuation != null) {
                 item(key = "load-more", contentType = "load_more") {
-                    if (state.loadingMore) {
+                    if (state.loadMoreError) {
+                        Box(moreFocus.control.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            FeedChip(
+                                stringResource(Res.string.retry),
+                                selected = true,
+                                choice = false,
+                            ) {
+                                moreFocus.start(itemTotal)
+                                pager.loadMore()
+                            }
+                        }
+                    } else if (state.loadingMore) {
                         Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                             LoadingMoreIndicator(moreFocus)
                         }
                     } else {
-                        ShowMoreButton(
-                            stringResource(Res.string.show_more),
-                            expanded = false,
-                            modifier = moreFocus.control,
-                            onClick = {
-                                moreFocus.start(itemTotal)
-                                pager.loadMore()
-                            },
-                        )
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
@@ -769,11 +785,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedSection(
         val shown = if (expanded || !section.collapsible) section.items else section.items.take(TAGS_COLLAPSED)
         item(key = uniqueKey("tags:$sectionIndex"), contentType = "tags") {
             TagFlow(shown, onOpen) { i -> moreFocus.item(firstIndex + i).then(sectionFocus.item(i)) }
-        }
-        if (section.collapsible && section.items.size > TAGS_COLLAPSED) {
-            item(key = showMoreKey(sectionIndex), contentType = "show_more") {
-                SectionToggle(section, TAGS_COLLAPSED, expanded, sectionFocus, onToggle)
-            }
         }
         return
     }
@@ -878,35 +889,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedSection(
             }
         }
     }
-    if (section.collapsible && section.items.size > collapsedCount) {
-        item(key = showMoreKey(sectionIndex), contentType = "show_more") {
-            SectionToggle(section, collapsedCount, expanded, sectionFocus, onToggle)
-        }
-    }
-}
-
-/** Keyed, so a focused toggle keeps its node (and focus) when the rows above it come and go. */
-private fun showMoreKey(sectionIndex: Int) = "show-more:$sectionIndex"
-
-/** A collapsible section's "Show more (N)" / "Show less": expanding focuses the first revealed item,
- *  collapsing keeps focus on the toggle. */
-@Composable
-private fun SectionToggle(section: YtSection, collapsedCount: Int, expanded: Boolean, focus: LoadMoreFocus, onToggle: () -> Unit) {
-    val label = if (expanded) {
-        stringResource(Res.string.show_less)
-    } else {
-        stringResource(Res.string.show_more_n, section.items.size - collapsedCount)
-    }
-    ShowMoreButton(
-        label,
-        expanded = expanded,
-        modifier = focus.control,
-        onClick = {
-            if (expanded) focus.collapse() else focus.reveal(collapsedCount)
-            onToggle()
-        },
-    )
-    focus.Settle(loading = false, count = section.items.size, controlShown = true)
 }
 
 private fun itemClick(

@@ -72,6 +72,13 @@ import io.ymusic.ui.resources.settings_content_region
 import io.ymusic.ui.resources.settings_crash_reports
 import io.ymusic.ui.resources.settings_crash_reports_hint
 import io.ymusic.ui.resources.settings_debug
+import io.ymusic.ui.resources.settings_dynamic_island
+import io.ymusic.ui.resources.settings_dynamic_island_hint
+import io.ymusic.ui.resources.settings_dynamic_island_outside
+import io.ymusic.ui.resources.settings_dynamic_island_outside_hint_granted
+import io.ymusic.ui.resources.settings_dynamic_island_outside_hint_need_perm
+import io.ymusic.ui.resources.settings_dynamic_island_rgb
+import io.ymusic.ui.resources.settings_dynamic_island_rgb_hint
 import io.ymusic.ui.resources.settings_enable_pip
 import io.ymusic.ui.resources.settings_enable_pip_hint
 import io.ymusic.ui.resources.settings_eq_hint
@@ -182,6 +189,24 @@ fun SettingsScreen(graph: AppGraph, signedIn: Boolean = false, onLogin: () -> Un
                     }
                 },
             )
+            ToggleRow(
+                graph,
+                AppSettings.dynamicIsland,
+                Res.string.settings_dynamic_island,
+                Res.string.settings_dynamic_island_hint,
+            )
+            val islandEnabled by remember(graph) { graph.settings.flow(AppSettings.dynamicIsland) }.collectAsStateWithLifecycle()
+            if (islandEnabled) {
+                ToggleRow(
+                    graph,
+                    AppSettings.dynamicIslandRgb,
+                    Res.string.settings_dynamic_island_rgb,
+                    Res.string.settings_dynamic_island_rgb_hint,
+                )
+            }
+            if (islandEnabled && supportsExternalDynamicIsland) {
+                DynamicIslandOutsideRow(graph)
+            }
         }
         SettingsSection(Res.string.settings_section_content) {
             ContentLocaleRow(
@@ -648,6 +673,53 @@ private val ThemeOptions: List<Pair<String, StringResource>> = listOf(
     "dark" to Res.string.settings_theme_dark,
     "amoled" to Res.string.settings_theme_amoled,
 )
+
+@Composable
+private fun DynamicIslandOutsideRow(graph: AppGraph) {
+    val c = DesignColors
+    val scope = rememberCoroutineScope()
+    val enabled by remember(graph) { graph.settings.flow(AppSettings.dynamicIslandOutsideApp) }.collectAsStateWithLifecycle()
+    val canDraw = rememberCanDrawSystemOverlays()
+    val openOverlaySettings = rememberOpenOverlaySettingsAction()
+    val subtitle = stringResource(
+        if (canDraw) Res.string.settings_dynamic_island_outside_hint_granted
+        else Res.string.settings_dynamic_island_outside_hint_need_perm,
+    )
+    val checked = enabled && canDraw
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressScale()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = { next ->
+                    if (!canDraw) {
+                        scope.launch { graph.settings.put(AppSettings.dynamicIslandOutsideApp, true) }
+                        openOverlaySettings()
+                    } else {
+                        scope.launch { graph.settings.put(AppSettings.dynamicIslandOutsideApp, next) }
+                    }
+                },
+            )
+            .padding(horizontal = DesignSpacing.SettingsRowHorizontal, vertical = DesignSpacing.SettingsRowVertical),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(Res.string.settings_dynamic_island_outside),
+                style = DesignType.RowTitle.copy(fontSize = 14.5.sp, color = c.InkStrong),
+            )
+            Text(
+                subtitle,
+                style = DesignType.Subtitle.copy(color = if (canDraw) c.InkSecondary else c.Accent),
+                modifier = Modifier.padding(top = DesignSpacing.Space2),
+            )
+        }
+        CompactSwitch(checked)
+    }
+}
 
 @Composable
 private fun ThemeRow(current: String, onSelect: (String) -> Unit) {

@@ -1,9 +1,42 @@
 package io.ymusic.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Hardware top-edge / display-cutout geometry used to anchor the Dynamic Island safely on every device. */
+@Immutable
+data class DisplayCutoutAnchor(
+    val statusBarHeight: Dp = 0.dp,
+    val cutoutTop: Dp = 0.dp,
+    val cutoutBottom: Dp = 0.dp,
+    val cutoutWidth: Dp = 0.dp,
+    val cutoutCenterXOffset: Dp = 0.dp,
+    val cutoutLeftGap: Dp = 0.dp,
+    val cutoutRightGap: Dp = 0.dp,
+    val isCenteredPunchHole: Boolean = false,
+    val hasWideCenterCutout: Boolean = false,
+) {
+    val cutoutHeight: Dp get() = (cutoutBottom - cutoutTop).coerceAtLeast(0.dp)
+}
+
+@Composable
+internal expect fun rememberDisplayCutoutAnchor(): DisplayCutoutAnchor
+
+/** True where a system-wide floating overlay window is available (Android). */
+internal expect val supportsExternalDynamicIsland: Boolean
+
+/** True when OS permission to draw over other apps is currently granted (live-updated on resume). */
+@Composable
+internal expect fun rememberCanDrawSystemOverlays(): Boolean
+
+/** Launches the OS settings screen to grant "Display over other apps" permission. */
+@Composable
+internal expect fun rememberOpenOverlaySettingsAction(): () -> Unit
 
 /** True where the primary pointer is a finger (Android/iOS). Mouse-driven platforms disable
  *  touch idioms like edge-swipe — Compose's mouse drag slop is ~0.1dp, so a whole-screen drag

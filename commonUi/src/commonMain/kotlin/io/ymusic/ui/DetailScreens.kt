@@ -311,8 +311,6 @@ internal fun PlaylistHeader(
                     title,
                     style = DesignType.Headline,
                     color = c.InkStrong,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 meta?.let {
                     Text(
@@ -615,7 +613,7 @@ private fun ChannelHeader(
                     header?.title ?: fallback.title,
                     style = DesignType.Headline,
                     color = c.InkStrong,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val meta = header?.subtitleLine2 ?: header?.subtitleLine1 ?: fallback.subtitleLine1
