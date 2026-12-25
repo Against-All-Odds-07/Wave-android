@@ -20,10 +20,7 @@
 
 **[Download the latest Wave APK](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)**
 
-Under **Assets**, choose the APK that matches your device.
-
-- `arm64-v8a` for most modern Android phones
-- `armeabi-v7a` for 32-bit ARM devices
+Under **Assets**,
 
 Open the downloaded `.apk` file and tap **Install**.
 
