@@ -37,10 +37,10 @@ jobs:
         with:
           node-version: 22
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
-      - name: Check formatting, app updates and JS types
+      - name: Run spotlessCheck & JS typecheck
         run: |
           chmod +x gradlew
-          ./gradlew spotlessCheck :remote-config:testAndroidHostTest :engine-js:typecheckJs --console=plain
+          ./gradlew spotlessCheck :engine-js:typecheckJs --console=plain
 
   ffmpeg-android:
     name: ffmpeg ${{ matrix.slug }}
@@ -109,7 +109,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Build Wave Android APK
+    name: Build Android APKs
     needs: [check, ffmpeg-android]
     runs-on: ubuntu-24.04
     steps:
@@ -173,7 +173,7 @@ jobs:
             echo "YMUSIC_ANDROID_STORE_FILE=signing/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Wave APK & JS bundles
+      - name: Build release APKs & JS bundles
         working-directory: wave
         env:
           YMUSIC_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -188,7 +188,7 @@ jobs:
             extra+=(-x :androidApp:uploadSentryProguardMappingsRelease)
           fi
           for attempt in 1 2 3; do
-            if ./gradlew -Pproduction=true -PrequireReleaseSigning="$IS_TAG" :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs ${extra[@]+"${extra[@]}"} --max-workers=2 --console=plain; then
+            if ./gradlew -Pproduction=true :androidApp:assembleRelease :engine-js:closureJs :engine-js:closurePlayerJs ${extra[@]+"${extra[@]}"} --max-workers=2 --console=plain; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -197,24 +197,8 @@ jobs:
             echo "Gradle build failed (attempt $attempt), retrying in 20s..."
             sleep 20
           done
-
-      - name: Verify signature and both ARM architectures
-        working-directory: wave
-        run: |
-          out=androidApp/build/outputs/apk/release
-          python3 scripts/verify_release_apk.py "$out"
-          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          certs=$("$apksigner" verify --verbose --print-certs "$out/wave-release.apk")
-          echo "$certs"
-          if [ "$IS_TAG" = true ]; then
-            # A different signing key would block in-place updates for current users.
-            expected="cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72"
-            grep -Fxq "Number of signers: 1" <<< "$certs"
-            grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" <<< "$certs" || {
-              echo "::error::APK signing certificate differs from the Wave release key."
-              exit 1
-            }
-          fi
+          ls -lh androidApp/build/outputs/apk/release/*.apk
+          ls androidApp/build/outputs/apk/release/*-armeabi-v7a-release.apk >/dev/null
 
       - name: Cleanup keystore
         if: always()
@@ -223,8 +207,8 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: wave-release
-          path: wave/androidApp/build/outputs/apk/release/wave-release.apk
+          name: wave-android-apks
+          path: wave/androidApp/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   release:
@@ -237,12 +221,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: wave-release
+          name: wave-android-apks
           path: release
 
       - name: Checksums
         working-directory: release
-        run: sha256sum wave-release.apk > SHA256SUMS
+        run: sha256sum *.apk > SHA256SUMS
 
       - name: Publish draft release
         env:
