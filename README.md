@@ -11,25 +11,21 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-E6192E?style=flat-square&labelColor=09090B"></a>
   <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-18181D?style=flat-square&labelColor=09090B">
-  <img alt="Latest release" src="https://img.shields.io/github/v/release/Against-All-Odds-07/Wave-android?style=flat-square&label=Version&color=E6192E&labelColor=09090B">
+  <img alt="Version 0.1.2" src="https://img.shields.io/badge/Version-0.1.2-E6192E?style=flat-square&labelColor=09090B">
 </p>
 
 ---
 
 ## Download & Install
 
-**[Download Wave for Android](https://against-all-odds-07.github.io/Wave-android/#download)** · [GitHub Releases](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)
+**[Download the latest Wave APK](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)**
 
-**Wave Release v0.1.2 (build 39)** uses one APK (`wave-release.apk`) for both 32-bit and 64-bit ARM phones running Android 7.0 or newer. Download the file, open it, and tap **Install**.
+Under **Assets**, choose the APK that matches your device.
 
-**Switching from an original split APK?** The original downloads used temporary signing keys. The new v0.1.2 uses Wave’s permanent release key. Android requires a one-time reinstall for the old split APKs. Both releases display v0.1.2, so download the new file manually.
+- `arm64-v8a` for most modern Android phones
+- `armeabi-v7a` for 32-bit ARM devices
 
-1. In **Library → Playlists**, open the three-dot menu at the top and tap **Back up playlists**. Save the JSON file in Documents. This option appears if you have custom playlists.
-2. Save downloaded media separately outside Wave's app folder. Check that you can open your files before uninstalling. Uninstalling removes app data, including settings and history.
-3. Make sure you have the new `wave-release.apk` from [GitHub Releases](https://github.com/Against-All-Odds-07/Wave-android/releases/latest). Uninstall the old Wave app and install the new APK.
-4. Open **Library → Playlists → Restore backup** and select your JSON file. You can also use **Restore playlists** in the three-dot menu.
-
-If your installed copy already uses the permanent Wave key, install newer releases directly over it. Keep the app installed when Android offers **Update**.
+Open the downloaded `.apk` file and tap **Install**.
 
 ## Features
 
@@ -71,7 +67,6 @@ See [`AGENTS.md`](AGENTS.md) for architecture conventions and module docs.
 cd ../ffmpeg-build
 scripts/build-android.sh arm64-v8a
 scripts/build-android.sh armeabi-v7a
-cd -
 ```
 
 2. **Build or install the debug APK**:
@@ -87,21 +82,11 @@ cd -
 ./gradlew -Pproduction=true :androidApp:assembleRelease -x :androidApp:uploadSentryProguardMappingsRelease
 ```
 
-The single output is `androidApp/build/outputs/apk/release/wave-release.apk`. Both native packs are required. To check the packaged libraries with Python 3.11 or later, run:
+Release APKs are output to `androidApp/build/outputs/apk/release/`.
 
-```sh
-python3 scripts/verify_release_apk.py androidApp/build/outputs/apk/release
-```
+### Release Signing (Optional)
 
-### Release signing
-
-For the new v0.1.2 (build 39) and later, verify the signing certificate with `apksigner verify --print-certs wave-release.apk`. The Wave certificate's SHA-256 fingerprint is `cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72`.
-
-For local builds, copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` and configure your keystore. Without it, builds use a debug certificate for testing only.
-
-For locally signed releases, use a numeric tag such as `0.1.2` and attach the signed `wave-release.apk` and `SHA256SUMS` to the release. Keep the private key off GitHub.
-
-[Automated tag builds](.github/workflows/release.yml) require the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, and `ANDROID_KEY_ALIAS`. Set `ANDROID_KEY_PASSWORD` if it differs from the store password. Keep the same signing key for updates and back it up privately.
+Copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` to set your release keystore. When omitted, local release builds fall back to Android debug signing. Automated builds are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ## License
 
