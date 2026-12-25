@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.1.3
-
-- This is the first version signed with Wave's dedicated release key. If you use v0.1.2 or earlier, back up playlists and downloads outside the app, uninstall Wave, then install the new APK once.
-- Wave now ships one APK for both 32-bit and 64-bit ARM phones. Android chooses the matching native libraries at install time.
-- The download page offers one file named `wave-release.apk` for both ARM versions.
-
 ## 0.1.2
+
+### Android release (build 39)
+
+- Download `wave-release.apk` for both 32-bit and 64-bit ARM phones. Android chooses the matching libraries automatically.
+- This build uses Wave’s permanent release key. If you installed one of the original split APKs, save your playlists and downloads outside Wave before the one-time reinstall. The version name is unchanged, so get the new file from the download page.
+- Install future releases signed with this key over this build.
 
 ### NEW
 - Added an iOS-smooth RGB Dynamic Island with centered punch-hole sizing, outside-app overlay mode, and an under-camera grab bar for reliable tap/pull expansion.
