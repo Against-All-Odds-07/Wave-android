@@ -84,6 +84,8 @@
   .intro p { max-width: min(28rem,83%); font-size: clamp(1.05rem,1.4vw,1.2rem); color: var(--muted); line-height: 1.56; letter-spacing: -.01em }
   .actions { gap: 1.55rem; margin-top: 2rem; flex-wrap: wrap }
   .actions .pill { background-color: var(--accent); color: #fff; box-shadow: 0 .65rem 2rem #e6192e29 }
+  .upgrade { font-size: .9rem; line-height: 1.5; margin-top: 1rem; color: var(--secondary) }
+  .upgrade a { text-decoration: underline; text-underline-offset: .2em }
   .actions .pill:hover { box-shadow: 0 .8rem 2.25rem #e6192e51 }
   .textlink { font-size: .95rem; color: var(--muted); font-weight: 550; display: inline-block }
   .textlink:before { content: ""; position: absolute; inset: auto 0 .25rem; height: 1px; background: var(--rim) }
@@ -299,6 +301,7 @@
           <a class="pill" href="#download"><svg aria-hidden="true" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path d="M17.5 8.4 19.4 5a.52.52 0 0 0-.9-.5l-2 3.44a12 12 0 0 0-9 0l-2-3.44a.52.52 0 0 0-.9.5l1.9 3.4A10.9 10.9 0 0 0 1 17.2h22a10.9 10.9 0 0 0-5.5-8.8Z"/><circle cx="7" cy="13.1" r="1.1" fill="var(--accent)"/><circle cx="17" cy="13.1" r="1.1" fill="var(--accent)"/></svg>Download APK</a>
           <a class="textlink" href="https://github.com/Against-All-Odds-07/Wave-android/releases/latest">Release notes</a>
         </div>
+        <p class="upgrade" hidden>On v0.1.2 or earlier? <a href="#download">Back up before reinstalling.</a></p>
       </div>
       <div class="art">
         <div class="disc" aria-hidden="true">
@@ -409,7 +412,8 @@
     const universal = find("universal");
     const card = document.getElementById("apk");
     const guidance = document.getElementById("guidance");
-    document.getElementById("release").textContent = "Wave " + release.tag_name.replace(/^wave-/i,"") + " on GitHub";
+    const version = release.tag_name.replace(/^wave-/i,"").replace(/^v(?=[0-9])/i,"");
+    document.getElementById("release").textContent = "Wave v" + version + " on GitHub";
 
     function configure(row, file, name, subtitle, action) {
       row.querySelector("strong").textContent = name;
@@ -424,7 +428,8 @@
 
     if (universal) {
       configure(card, universal, "Universal APK", "32-bit and 64-bit ARM", "Download");
-      guidance.textContent = "One APK for both ARM versions. Android selects the right one during installation.";
+      guidance.textContent = "Upgrading from v0.1.2 or earlier? Wave has a new signing key. Back up playlists and downloads outside the app, uninstall the old version, then install this APK. You only need to do this once.";
+      document.querySelector(".upgrade").hidden = false;
       document.querySelector(".actions .pill").href = universal.browser_download_url;
       return;
     }

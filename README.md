@@ -22,7 +22,7 @@
 
 Starting with **v0.1.3**, one universal APK supports both 32-bit and 64-bit ARM phones running Android 7.0 or newer. Download the file, open it, and tap **Install**.
 
-For v0.1.2 and earlier, choose `arm64-v8a` for most modern phones or `armeabi-v7a` for a 32-bit ARM phone.
+**Upgrading from v0.1.2 or earlier?** Wave now uses a dedicated release signing key. Back up your playlists and downloads outside the app, uninstall the old version, then install the new APK. This is a one-time step. Android can install future releases signed with this key over v0.1.3.
 
 ## Features
 
@@ -88,9 +88,13 @@ python3 scripts/verify_universal_apk.py androidApp/build/outputs/apk/release
 
 ### Release signing
 
+For v0.1.3 and later, verify the signing certificate with `apksigner verify --print-certs wave-<version>-universal-release.apk`. The Wave certificate's SHA-256 fingerprint is `cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72`.
+
 For local builds, copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` and configure your keystore. Without it, builds use a debug certificate for testing only.
 
-[Tagged release builds](.github/workflows/release.yml) require the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, and `ANDROID_KEY_ALIAS`. Set `ANDROID_KEY_PASSWORD` if it differs from the store password. Keep the same signing key for updates and back it up privately.
+For locally signed releases, use a numeric tag such as `0.1.3` and attach the signed universal APK and `SHA256SUMS` to the release. Keep the private key off GitHub.
+
+[Automated tag builds](.github/workflows/release.yml) require the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, and `ANDROID_KEY_ALIAS`. Set `ANDROID_KEY_PASSWORD` if it differs from the store password. Keep the same signing key for updates and back it up privately.
 
 ## License
 

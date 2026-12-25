@@ -2,6 +2,7 @@
 
 ## 0.1.3
 
+- This is the first version signed with Wave's dedicated release key. If you use v0.1.2 or earlier, back up playlists and downloads outside the app, uninstall Wave, then install the new APK once.
 - Wave now ships one APK for both 32-bit and 64-bit ARM phones. Android chooses the matching native libraries at install time.
 - The download page links directly to the universal APK when it is available.
 
