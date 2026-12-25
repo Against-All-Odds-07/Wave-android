@@ -11,21 +11,18 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-E6192E?style=flat-square&labelColor=09090B"></a>
   <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-18181D?style=flat-square&labelColor=09090B">
-  <img alt="Version 0.1.2" src="https://img.shields.io/badge/Version-0.1.2-E6192E?style=flat-square&labelColor=09090B">
+  <img alt="Latest release" src="https://img.shields.io/github/v/release/Against-All-Odds-07/Wave-android?style=flat-square&label=Version&color=E6192E&labelColor=09090B">
 </p>
 
 ---
 
 ## Download & Install
 
-**[Download the latest Wave APK](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)**
+**[Download Wave for Android](https://against-all-odds-07.github.io/Wave-android/#download)** · [GitHub Releases](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)
 
-Under **Assets**, choose the APK that matches your device.
+Starting with **v0.1.3**, one universal APK supports both 32-bit and 64-bit ARM phones running Android 7.0 or newer. Download the file, open it, and tap **Install**.
 
-- `arm64-v8a` for most modern Android phones
-- `armeabi-v7a` for 32-bit ARM devices
-
-Open the downloaded `.apk` file and tap **Install**.
+For v0.1.2 and earlier, choose `arm64-v8a` for most modern phones or `armeabi-v7a` for a 32-bit ARM phone.
 
 ## Features
 
@@ -67,6 +64,7 @@ See [`AGENTS.md`](AGENTS.md) for architecture conventions and module docs.
 cd ../ffmpeg-build
 scripts/build-android.sh arm64-v8a
 scripts/build-android.sh armeabi-v7a
+cd -
 ```
 
 2. **Build or install the debug APK**:
@@ -82,11 +80,17 @@ scripts/build-android.sh armeabi-v7a
 ./gradlew -Pproduction=true :androidApp:assembleRelease -x :androidApp:uploadSentryProguardMappingsRelease
 ```
 
-Release APKs are output to `androidApp/build/outputs/apk/release/`.
+The single output is `androidApp/build/outputs/apk/release/wave-<version>-universal-release.apk`. Both native packs are required. To check the packaged libraries with Python 3.11 or later, run:
 
-### Release Signing (Optional)
+```sh
+python3 scripts/verify_universal_apk.py androidApp/build/outputs/apk/release
+```
 
-Copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` to set your release keystore. When omitted, local release builds fall back to Android debug signing. Automated builds are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+### Release signing
+
+For local builds, copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` and configure your keystore. Without it, builds use a debug certificate for testing only.
+
+[Tagged release builds](.github/workflows/release.yml) require the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, and `ANDROID_KEY_ALIAS`. Set `ANDROID_KEY_PASSWORD` if it differs from the store password. Keep the same signing key for updates and back it up privately.
 
 ## License
 

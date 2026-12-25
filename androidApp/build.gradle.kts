@@ -37,8 +37,8 @@ sentry {
 
 val appVersionName = appVersionName()
 
-// Outputs read wave-<versionName>-<abi>-release.apk.
-base { archivesName.set("wave-$appVersionName") }
+// Build a single wave-<versionName>-universal-release.apk for both supported ARM ABIs.
+base { archivesName.set("wave-$appVersionName-universal") }
 
 // The ABIs every native the app needs — quickjs, mse, ffmpeg — is built for. A device on any other
 // ABI could install an APK carrying only some of them and crash at the first engine call.
@@ -58,6 +58,7 @@ android {
         targetSdk = Versions.targetSdk
         versionCode = appVersionCode()
         versionName = appVersionName
+        ndk { abiFilters.addAll(appAbis) }
         buildConfigField("String", "SENTRY_DSN", "\"${sentryDsn()}\"")
         buildConfigField("String", "SENTRY_ENVIRONMENT", "\"${sentryEnvironment()}\"")
         buildConfigField("String", "GIT_COMMIT", "\"${gitCommit()}\"")
@@ -78,15 +79,6 @@ android {
         buildConfig = true
     }
 
-    // One APK per ABI, no universal one. All share the versionCode: they are the same release.
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include(*appAbis.toTypedArray())
-        }
-    }
-
     val releaseSigning = androidReleaseSigning()?.let { signing ->
         signingConfigs.create("release") {
             storeFile = signing.storeFile
@@ -94,6 +86,10 @@ android {
             keyAlias = signing.keyAlias
             keyPassword = signing.keyPassword
         }
+    }
+
+    if (providers.gradleProperty("requireReleaseSigning").orNull == "true") {
+        check(releaseSigning != null) { "Configure the release keystore before building a tagged Wave release." }
     }
 
     buildTypes {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Wave now ships one APK for both 32-bit and 64-bit ARM phones. Android chooses the matching native libraries at install time.
+- The download page links directly to the universal APK when it is available.
+
 ## 0.1.2
 
 ### NEW
