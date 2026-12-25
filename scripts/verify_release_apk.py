@@ -16,8 +16,8 @@ REQUIRED = {
 
 def verify(directory):
     apks = sorted(directory.glob("*.apk"))
-    if len(apks) != 1 or not apks[0].match("wave-*-universal-release.apk"):
-        raise SystemExit(f"Expected exactly one universal release APK, found {apks}")
+    if len(apks) != 1 or apks[0].name != "wave-release.apk":
+        raise SystemExit(f"Expected only wave-release.apk, found {apks}")
     apk = apks[0]
     libraries = {abi: set() for abi in ARM}
     with ZipFile(apk) as archive:

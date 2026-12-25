@@ -163,6 +163,10 @@
   .build .pill { font-size: .93rem; padding: .8rem 1.12rem; gap: .55rem }
   .build svg { width: 1.12rem; height: 1.12rem; stroke-width: 2 }
   .help { font-size: .91rem; color: var(--secondary); padding: .3rem .2rem 0 }
+  .migration { margin: 0 .2rem; font-size: .91rem; line-height: 1.55; color: var(--muted) }
+  .migration summary { color: var(--ink); cursor: pointer; font-weight: 600; padding: .2rem 0 }
+  .migration ol { padding-left: 1.3rem; margin: .6rem 0 0 }
+  .migration li + li { margin-top: .45rem }
   footer { padding: 2rem 0 2.4rem; gap: 1rem; flex-wrap: wrap }
   footer .brand { font-size: 1.52rem }
   @keyframes spin { to { transform: rotate(1turn) } }
@@ -353,10 +357,19 @@
       </div>
       <div class="builds">
         <div class="build" id="apk">
-          <div><strong>Wave for Android</strong><small>Latest release</small></div>
+          <div><strong>Wave Release</strong><small>32-bit and 64-bit ARM</small></div>
           <a class="pill" href="https://github.com/Against-All-Odds-07/Wave-android/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span>Get APK</span></a>
         </div>
-        <p class="help" id="guidance">Open <strong>Assets</strong> on GitHub to find the latest APK.</p>
+        <p class="help" id="guidance">Open <strong>Assets</strong> on GitHub and choose <strong>wave-release.apk</strong>.</p>
+        <details class="migration">
+          <summary>Moving from v0.1.2 or earlier? Back up first</summary>
+          <ol>
+            <li>In <strong>Library → Playlists</strong>, open the three-dot menu and tap <strong>Back up playlists</strong>. Save the JSON file in Documents. This option appears for custom playlists.</li>
+            <li>Copy your downloads outside Wave’s app folder and check your files. The playlist backup doesn’t include media, settings or history.</li>
+            <li>Wave’s signing key changed. Uninstall the old version once, then install the new APK.</li>
+            <li>Go to <strong>Library → Playlists → Restore backup</strong> and select your JSON file.</li>
+          </ol>
+        </details>
       </div>
     </div>
   </section>
@@ -400,7 +413,7 @@
   });
   refreshTheme();
 
-  // Versioned file names change with each release. Static links work without the API.
+  // The GitHub release page remains available without JavaScript or the API.
   async function latestBuilds() {
     const repo = "Against-All-Odds-07/Wave-android";
     const response = await fetch("https://api.github.com/repos/" + repo + "/releases/latest");
@@ -409,7 +422,7 @@
     const base = "https://github.com/" + repo + "/releases/download/";
     const assets = release.assets.filter(file => file.size > 0 && file.browser_download_url.startsWith(base));
     const find = suffix => assets.find(file => file.name.endsWith("-" + suffix + "-release.apk"));
-    const universal = find("universal");
+    const apk = assets.find(file => file.name === "wave-release.apk") || find("universal");
     const card = document.getElementById("apk");
     const guidance = document.getElementById("guidance");
     const version = release.tag_name.replace(/^wave-/i,"").replace(/^v(?=[0-9])/i,"");
@@ -422,19 +435,19 @@
       row.querySelector("small").replaceChildren(subtitle, size);
       const link = row.querySelector("a");
       link.href = file.browser_download_url;
-      link.setAttribute("aria-label", "Download Wave APK for " + name);
+      link.setAttribute("aria-label", file === apk ? "Download Wave Release" : "Download Wave APK for " + name);
       link.querySelector("span").textContent = action;
     }
 
-    if (universal) {
-      configure(card, universal, "Universal APK", "32-bit and 64-bit ARM", "Download");
-      guidance.textContent = "Upgrading from v0.1.2 or earlier? Wave has a new signing key. Back up playlists and downloads outside the app, uninstall the old version, then install this APK. You only need to do this once.";
+    if (apk) {
+      configure(card, apk, "Wave Release", "32-bit and 64-bit ARM", "Download");
+      guidance.textContent = "Already on v0.1.3 or later? Install newer releases directly over your current version.";
       document.querySelector(".upgrade").hidden = false;
-      document.querySelector(".actions .pill").href = universal.browser_download_url;
+      document.querySelector(".actions .pill").href = apk.browser_download_url;
       return;
     }
 
-    // Keep downloads available until the first universal build goes live.
+    // Older releases offered separate APKs for each ARM version.
     const arm64 = find("arm64-v8a"), arm32 = find("armeabi-v7a");
     if (!arm64 || !arm32) return;
     const second = card.cloneNode(true);

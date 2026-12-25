@@ -20,9 +20,16 @@
 
 **[Download Wave for Android](https://against-all-odds-07.github.io/Wave-android/#download)** · [GitHub Releases](https://github.com/Against-All-Odds-07/Wave-android/releases/latest)
 
-Starting with **v0.1.3**, one universal APK supports both 32-bit and 64-bit ARM phones running Android 7.0 or newer. Download the file, open it, and tap **Install**.
+Starting with **v0.1.3**, one APK (`wave-release.apk`) supports both 32-bit and 64-bit ARM phones running Android 7.0 or newer. Download the file, open it, and tap **Install**.
 
-**Upgrading from v0.1.2 or earlier?** Wave now uses a dedicated release signing key. Back up your playlists and downloads outside the app, uninstall the old version, then install the new APK. This is a one-time step. Android can install future releases signed with this key over v0.1.3.
+**Upgrading from the public v0.1.2 release or earlier?** The signing key changed in v0.1.3. Android requires a one-time reinstall.
+
+1. In **Library → Playlists**, open the three-dot menu at the top and tap **Back up playlists**. Save the JSON file in Documents. This option appears if you have custom playlists.
+2. Save downloaded media separately outside Wave's app folder. Check that you can open your files before uninstalling. Uninstalling removes app data, including settings and history.
+3. Uninstall the old Wave app. Install [wave-release.apk](https://github.com/Against-All-Odds-07/Wave-android/releases/latest/download/wave-release.apk).
+4. Open **Library → Playlists → Restore backup** and select your JSON file. You can also use **Restore playlists** in the three-dot menu.
+
+Already using the official v0.1.3 or later? Install newer releases directly over the current version.
 
 ## Features
 
@@ -80,19 +87,19 @@ cd -
 ./gradlew -Pproduction=true :androidApp:assembleRelease -x :androidApp:uploadSentryProguardMappingsRelease
 ```
 
-The single output is `androidApp/build/outputs/apk/release/wave-<version>-universal-release.apk`. Both native packs are required. To check the packaged libraries with Python 3.11 or later, run:
+The single output is `androidApp/build/outputs/apk/release/wave-release.apk`. Both native packs are required. To check the packaged libraries with Python 3.11 or later, run:
 
 ```sh
-python3 scripts/verify_universal_apk.py androidApp/build/outputs/apk/release
+python3 scripts/verify_release_apk.py androidApp/build/outputs/apk/release
 ```
 
 ### Release signing
 
-For v0.1.3 and later, verify the signing certificate with `apksigner verify --print-certs wave-<version>-universal-release.apk`. The Wave certificate's SHA-256 fingerprint is `cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72`.
+For v0.1.3 and later, verify the signing certificate with `apksigner verify --print-certs wave-release.apk`. The Wave certificate's SHA-256 fingerprint is `cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72`.
 
 For local builds, copy [`secrets.properties.example`](secrets.properties.example) to `secrets.properties` and configure your keystore. Without it, builds use a debug certificate for testing only.
 
-For locally signed releases, use a numeric tag such as `0.1.3` and attach the signed universal APK and `SHA256SUMS` to the release. Keep the private key off GitHub.
+For locally signed releases, use a numeric tag such as `0.1.3` and attach the signed `wave-release.apk` and `SHA256SUMS` to the release. Keep the private key off GitHub.
 
 [Automated tag builds](.github/workflows/release.yml) require the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, and `ANDROID_KEY_ALIAS`. Set `ANDROID_KEY_PASSWORD` if it differs from the store password. Keep the same signing key for updates and back it up privately.
 

@@ -109,7 +109,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Build universal Android APK
+    name: Build Wave Android APK
     needs: [check, ffmpeg-android]
     runs-on: ubuntu-24.04
     steps:
@@ -173,7 +173,7 @@ jobs:
             echo "YMUSIC_ANDROID_STORE_FILE=signing/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Build universal APK & JS bundles
+      - name: Build Wave APK & JS bundles
         working-directory: wave
         env:
           YMUSIC_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -202,9 +202,19 @@ jobs:
         working-directory: wave
         run: |
           out=androidApp/build/outputs/apk/release
-          python3 scripts/verify_universal_apk.py "$out"
+          python3 scripts/verify_release_apk.py "$out"
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          "$apksigner" verify --verbose --print-certs "$out"/*-universal-release.apk
+          certs=$("$apksigner" verify --verbose --print-certs "$out/wave-release.apk")
+          echo "$certs"
+          if [ "$IS_TAG" = true ]; then
+            # A different signing key would block in-place updates for current users.
+            expected="cfc51a1cfd5f67897eb319cdcc1f385057b2f112a083a2ad7e22bfec23482a72"
+            grep -Fxq "Number of signers: 1" <<< "$certs"
+            grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" <<< "$certs" || {
+              echo "::error::APK signing certificate differs from the Wave release key."
+              exit 1
+            }
+          fi
 
       - name: Cleanup keystore
         if: always()
@@ -213,8 +223,8 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: wave-android-universal
-          path: wave/androidApp/build/outputs/apk/release/*-universal-release.apk
+          name: wave-release
+          path: wave/androidApp/build/outputs/apk/release/wave-release.apk
           if-no-files-found: error
 
   release:
@@ -227,12 +237,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: wave-android-universal
+          name: wave-release
           path: release
 
       - name: Checksums
         working-directory: release
-        run: sha256sum *-universal-release.apk > SHA256SUMS
+        run: sha256sum wave-release.apk > SHA256SUMS
 
       - name: Publish draft release
         env:

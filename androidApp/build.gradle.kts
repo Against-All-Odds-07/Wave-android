@@ -37,8 +37,8 @@ sentry {
 
 val appVersionName = appVersionName()
 
-// Build a single wave-<versionName>-universal-release.apk for both supported ARM ABIs.
-base { archivesName.set("wave-$appVersionName-universal") }
+// Build a single wave-release.apk for both supported ARM ABIs.
+base { archivesName.set("wave") }
 
 // The ABIs every native the app needs — quickjs, mse, ffmpeg — is built for. A device on any other
 // ABI could install an APK carrying only some of them and crash at the first engine call.
