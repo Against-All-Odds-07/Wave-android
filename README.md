@@ -24,6 +24,25 @@ Under **Assets**,
 
 Open the downloaded `.apk` file and tap **Install**.
 
+## Screenshots
+
+<p align="center">
+  <a href="docs/screenshots/video-player.webp"><img src="docs/screenshots/video-player.webp" width="30%" alt="Wave playing a 1440p video in dark mode with the Up next queue open"></a>
+  <a href="docs/screenshots/audio-player-light.webp"><img src="docs/screenshots/audio-player-light.webp" width="30%" alt="Audio-only playback in the light theme with album art and queue controls"></a>
+  <a href="docs/screenshots/floating-player.webp"><img src="docs/screenshots/floating-player.webp" width="33.33%" alt="Floating player with an RGB border and playback controls over Discover"></a>
+</p>
+
+<details>
+<summary>More video player screenshots</summary>
+
+<p align="center">
+  <a href="docs/screenshots/video-player-01-16.webp"><img src="docs/screenshots/video-player-01-16.webp" width="30%" alt="Video at 1:16 with the seek bar and playback controls visible"></a>
+  <a href="docs/screenshots/video-player-01-23.webp"><img src="docs/screenshots/video-player-01-23.webp" width="31.65%" alt="Video at 1:23 with the current track highlighted in the queue"></a>
+  <a href="docs/screenshots/video-player-01-34.webp"><img src="docs/screenshots/video-player-01-34.webp" width="31.39%" alt="Video at 1:34 with caption and fullscreen controls visible"></a>
+</p>
+
+</details>
+
 ## Features
 
 - **Crimson & Black Design** — Dark-first and true-AMOLED (`#000000`) UI with a crimson red accent, light theme support, and custom accent colors.
